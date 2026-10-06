@@ -1,7 +1,14 @@
 #include "coretrancoef.h"
 #include "common.h"
+#include <bit>
+#include <cstdint>
 
 namespace NAMESPACE {
+
+namespace {
+    // Bit pattern of a double, for bit-exact cache comparison.
+    inline std::uint64_t bits(double x) { return std::bit_cast<std::uint64_t>(x); }
+}
 
 IntegratorCoeffs::IntegratorCoeffs(Method method, Int order) 
     : method_(method), order_(order) {
@@ -26,12 +33,16 @@ bool IntegratorCoeffs::setMethod(Method method, Int order, double xmu) {
     method_ = method;
     order_ = order;
     xmu_ = xmu;
+    cacheValid_ = false;
     size();
     return xmu>=0 && xmu<=0.5;
 }
 
 bool IntegratorCoeffs::setOrder(Int order) {
-    order_ = order;
+    if (order!=order_) {
+        order_ = order;
+        cacheValid_ = false;
+    }
     size();
     return true;
 }
@@ -75,6 +86,7 @@ bool IntegratorCoeffs::size() {
 
 bool IntegratorCoeffs::compute(CircularBuffer<double>& pastSteps, double newStep) {
     pastSteps_ = &pastSteps;
+    cacheValid_ = false;
     // Compute sizes of arrays
     switch (method_) {
     case Method::AdamsMoulton:
@@ -523,6 +535,7 @@ bool IntegratorCoeffs::scaleDifferentiator(double hk) {
     if (hk==0.0) {
         return false;
     }
+    cacheValid_ = false;
     hk_ = hk;
     aScaled_ = a_;
     bScaled_ = b_;
@@ -566,6 +579,7 @@ bool IntegratorCoeffs::scalePredictor(double hk) {
     if (implicit_) {
         return false;
     }
+    cacheValid_ = false;
     aScaled_ = a_;
     bScaled_ = b_;
     
@@ -576,7 +590,69 @@ bool IntegratorCoeffs::scalePredictor(double hk) {
 
     return true;
 }
- 
+
+bool IntegratorCoeffs::cacheHit(const CircularBuffer<double>& pastSteps, double hk, bool differentiator) const {
+    if (!cacheValid_) {
+        return false;
+    }
+    if (cacheDifferentiator_!=differentiator || cacheMethod_!=method_ || cacheOrder_!=order_) {
+        return false;
+    }
+    if (bits(cacheXmu_)!=bits(xmu_) || bits(cacheHk_)!=bits(hk)) {
+        return false;
+    }
+    if (cachePastCount_!=pastSteps.valueCount()) {
+        return false;
+    }
+    for(Int i=0; i<cacheHistCount_; i++) {
+        if (bits(cachePastSteps_[i])!=bits(pastSteps.at(i))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void IntegratorCoeffs::saveCache(const CircularBuffer<double>& pastSteps, double hk, bool differentiator) {
+    cacheDifferentiator_ = differentiator;
+    cacheMethod_ = method_;
+    cacheOrder_ = order_;
+    cacheXmu_ = xmu_;
+    cacheHk_ = hk;
+    cachePastCount_ = pastSteps.valueCount();
+    // compute() reads exactly the first max(numX_, numXdot_)-1 past steps.
+    auto nHist = std::max(numX_, numXdot_);
+    cacheHistCount_ = nHist>0 ? nHist-1 : 0;
+    cachePastSteps_.resize(cacheHistCount_);
+    for(Int i=0; i<cacheHistCount_; i++) {
+        cachePastSteps_[i] = pastSteps.at(i);
+    }
+    cacheValid_ = true;
+}
+
+bool IntegratorCoeffs::computeAndScaleDifferentiator(CircularBuffer<double>& pastSteps, double hk) {
+    if (cacheHit(pastSteps, hk, true)) {
+        pastSteps_ = &pastSteps;
+        return true;
+    }
+    if (!compute(pastSteps, hk) || !scaleDifferentiator(hk)) {
+        return false;
+    }
+    saveCache(pastSteps, hk, true);
+    return true;
+}
+
+bool IntegratorCoeffs::computeAndScalePredictor(CircularBuffer<double>& pastSteps, double hk) {
+    if (cacheHit(pastSteps, hk, false)) {
+        pastSteps_ = &pastSteps;
+        return true;
+    }
+    if (!compute(pastSteps, hk) || !scalePredictor(hk)) {
+        return false;
+    }
+    saveCache(pastSteps, hk, false);
+    return true;
+}
+
 void IntegratorCoeffs::dump(std::ostream& os, bool scaled) {
     switch (method_) {
         case Method::AdamsMoulton:
@@ -760,6 +836,88 @@ bool IntegratorCoeffs::test() {
     checkDiffSens(Method::BDF, 1, "BDF1");
     checkDiffSens(Method::BDF, 2, "BDF2");
     checkDiffSens(Method::BDF, 3, "BDF3");
+
+    // computeAndScale*() cache. Every call must leave the same bits as a fresh
+    // compute()+scale, and must hit exactly when the inputs compute() reads
+    // are unchanged.
+    auto sameBits = [](const std::vector<double>& x, const std::vector<double>& y) {
+        if (x.size()!=y.size()) {
+            return false;
+        }
+        for(size_t i=0; i<x.size(); i++) {
+            if (bits(x[i])!=bits(y[i])) {
+                return false;
+            }
+        }
+        return true;
+    };
+    auto checkCache = [&](Method method, Int ord, bool differentiator, const char* label) {
+        CircularBuffer<double> steps(ord+2);
+        for(int i=0; i<ord+2; i++) {
+            steps.add(0.1+0.013*i);
+        }
+        double hk = 0.1;
+        IntegratorCoeffs c;
+        c.setMethod(method, ord);
+        auto run = [&](IntegratorCoeffs& x) {
+            return differentiator ? x.computeAndScaleDifferentiator(steps, hk) : x.computeAndScalePredictor(steps, hk);
+        };
+        auto step = [&](bool expectHit, const char* what) {
+            bool hit = c.cacheHit(steps, hk, differentiator);
+            if (hit!=expectHit) {
+                std::cout << label << " cache: " << what << " expected " << (expectHit ? "hit" : "miss") << " FAILED\n";
+                ok = false;
+            }
+            IntegratorCoeffs f;
+            f.setMethod(c.method_, c.order_, c.xmu_);
+            bool okC = run(c);
+            bool okF = f.compute(steps, hk) && (differentiator ? f.scaleDifferentiator(hk) : f.scalePredictor(hk));
+            bool same = okC && okF &&
+                sameBits(c.a_, f.a_) && sameBits(c.b_, f.b_) && bits(c.b1_)==bits(f.b1_) &&
+                sameBits(c.aScaled_, f.aScaled_) && sameBits(c.bScaled_, f.bScaled_) && bits(c.err_)==bits(f.err_);
+            if (same && differentiator) {
+                same = bits(c.leading_)==bits(f.leading_) &&
+                    c.computeSensitivities(hk) && c.scaleDifferentiatorSensitivities(hk) &&
+                    f.computeSensitivities(hk) && f.scaleDifferentiatorSensitivities(hk) &&
+                    sameBits(c.aScaledSens_, f.aScaledSens_) && sameBits(c.bScaledSens_, f.bScaledSens_) &&
+                    bits(c.leadingSens_)==bits(f.leadingSens_);
+            }
+            if (!same) {
+                std::cout << label << " cache: " << what << " differs from fresh compute FAILED\n";
+                ok = false;
+            }
+        };
+
+        step(false, "first call");
+        step(true, "same inputs");
+        hk = 0.11;
+        step(false, "new hk");
+        step(true, "same inputs");
+        // Only the past steps compute() reads are part of the key
+        Int nRead = std::max(c.numX_, c.numXdot_)-1;
+        for(Int i=0; i<steps.valueCount(); i++) {
+            steps.at(i) *= 1.5;
+            step(i>=nRead, i>=nRead ? "unread past step changed" : "read past step changed");
+        }
+        c.setOrder(ord);
+        step(true, "same order");
+        c.compute(steps, hk);
+        step(false, "after direct compute()");
+        c.setXmu(0.3);
+        step(false, "after setXmu()");
+        if (ord>1) {
+            c.setOrder(ord-1);
+            step(false, "order change");
+            step(true, "same inputs");
+        }
+    };
+
+    for(Int ord=1; ord<=3; ord++) {
+        checkCache(Method::AdamsMoulton, ord, true, "AM");
+        checkCache(Method::BDF, ord, true, "BDF");
+        checkCache(Method::AdamsBashforth, ord, false, "AB");
+        checkCache(Method::PolynomialExtrapolation, ord, false, "PE");
+    }
 
     std::cout << "Integrator coeffs test " << (ok ? "OK" : "FAILED") << "\n";
     return ok;

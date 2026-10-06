@@ -1248,12 +1248,12 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         predictorCoeffs.setOrder(order);
         integCoeffs.setOrder(order);
         bool havePredictor = pointsSinceLastDiscontinuity>=predictorCoeffs.minimalPredictorHistory(); // ???
-        if (havePredictor && !(predictorCoeffs.compute(pastTimesteps, hk) && predictorCoeffs.scalePredictor(hk))) {
+        if (havePredictor && !predictorCoeffs.computeAndScalePredictor(pastTimesteps, hk)) {
             errors.push(TranPredictorFailed{});
             co_yield CoreState::Aborted;
         }
         // Integrator coeffs must be scaled
-        if (!(integCoeffs.compute(pastTimesteps, hk) && integCoeffs.scaleDifferentiator(hk))) {
+        if (!integCoeffs.computeAndScaleDifferentiator(pastTimesteps, hk)) {
             errors.push(TranCorrectorFailed{});
             co_yield CoreState::Aborted;
         }

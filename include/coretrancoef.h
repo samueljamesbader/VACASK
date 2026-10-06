@@ -32,7 +32,7 @@ public:
     bool setOrder(Int order);
 
     // Set xmu for trapezoidal algorithm
-    bool setXmu(double xmu=0.5) { xmu_ = xmu; return xmu>=0 && xmu<=0.5; };
+    bool setXmu(double xmu=0.5) { xmu_ = xmu; cacheValid_ = false; return xmu>=0 && xmu<=0.5; };
 
     // Compute coefficients
     bool compute(CircularBuffer<double>& pastSteps, double newStep);
@@ -64,6 +64,10 @@ public:
     // Compute scaled coefficients
     bool scaleDifferentiator(double hk);
     bool scalePredictor(double hk);
+
+    // compute()+scale, skipped when the inputs are bit-identical to the last call
+    bool computeAndScalePredictor(CircularBuffer<double>& pastSteps, double hk);
+    bool computeAndScaleDifferentiator(CircularBuffer<double>& pastSteps, double hk);
 
     // Compute sensitivities of the scaled differentiator coefficients to hk
     // Requires a_, b_, b1_ and their sensitivities (aSens_, bSens_, b1Sens_)
@@ -202,6 +206,9 @@ private:
     bool solve(Int n);
     bool solveSensitivity();
 
+    bool cacheHit(const CircularBuffer<double>& pastSteps, double hk, bool differentiator) const;
+    void saveCache(const CircularBuffer<double>& pastSteps, double hk, bool differentiator);
+
     Method method_;
     Int order_;
     double xmu_;
@@ -248,6 +255,17 @@ private:
     double leadingSens_;
 
     CircularBuffer<double>* pastSteps_;
+
+    // Key for computeAndScale*()
+    bool cacheValid_ = false;
+    bool cacheDifferentiator_ = false;
+    Method cacheMethod_ = Method::AdamsMoulton;
+    Int cacheOrder_ = 0;
+    double cacheXmu_ = 0.0;
+    double cacheHk_ = 0.0;
+    HistoryDepthIndex cachePastCount_ = 0;
+    Int cacheHistCount_ = 0;
+    std::vector<double> cachePastSteps_;
 
     // History - fast pointers
     std::vector<double*> predictorHistory;
