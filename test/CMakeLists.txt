@@ -322,3 +322,13 @@ prepare_snapshot_test(test_vaglobevt.sim)
 prepare_snapshot_test(test_vasweepfin.sim)
 prepare_skippable_netlist_test(test_vadisc.sim)
 prepare_snapshot_test(test_vanatures.sim "^(?!.*[.]osdi)")
+
+# A canonicalized venv symlink reports the base interpreter's sys.prefix.
+add_test(NAME "test_python_venv"
+    COMMAND ${Python_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/run_python_venv.py"
+        "${Python_EXECUTABLE}" "$<TARGET_FILE:sim>"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+set_tests_properties("test_python_venv" PROPERTIES
+    ENVIRONMENT "SIM_TEST=yes;OPENBLAS_NUM_THREADS=1"
+    TIMEOUT 300)

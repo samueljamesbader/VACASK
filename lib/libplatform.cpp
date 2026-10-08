@@ -5,6 +5,7 @@
 #include <tuple>
 #include <cstdlib>
 #include <chrono>
+#include <filesystem>
 
 // OpenMP / OpenBLAS thread-count control. This is the only TU built with
 // -fopenmp (plus the SuperLU_MT backend); keep these includes out of the header.
@@ -97,28 +98,37 @@ void alignedFree(void* ptr) {
 }
 #endif
 
+// Resolving the venv symlink would launch the base interpreter.
+static std::string absoluteNonCanonicalPath(const std::string& path) {
+    try {
+        return std::filesystem::absolute(path).string();
+    } catch (std::filesystem::filesystem_error&) {
+        return path;
+    }
+}
+
 std::string findPythonExecutable() {
 #ifdef SIMWINDOWS
-    auto [found, pythonExecutable_] =  findFileInSystemPath("python.exe");
+    auto [found, pythonExecutable_] =  findFileInSystemPath("python.exe", false, false);
     if (found) {
-        return pythonExecutable_;
+        return absoluteNonCanonicalPath(pythonExecutable_);
     } else {
         return "";
     }
 #else
     // Try python3
-    auto [found, pythonExecutable_] =  findFileInSystemPath("python3");
+    auto [found, pythonExecutable_] =  findFileInSystemPath("python3", false, false);
     if (found) {
-        return pythonExecutable_;
+        return absoluteNonCanonicalPath(pythonExecutable_);
     } else {
         // Try python
-        auto [found, pythonExecutable_] =  findFileInSystemPath("python");
+        auto [found, pythonExecutable_] =  findFileInSystemPath("python", false, false);
         if (found) {
-            return pythonExecutable_;
+            return absoluteNonCanonicalPath(pythonExecutable_);
         } else {
             return "";
         }
-    } 
+    }
 #endif
 }
 
