@@ -2,6 +2,7 @@
 #include "hmtpgmin.h"
 #include "simulator.h"
 #include "common.h"
+#include <algorithm>
 
 namespace NAMESPACE {
 
@@ -146,8 +147,8 @@ std::tuple<bool, bool, bool, bool> SourceStepping::run(ErrorConsumer& errors) {
                     }
                 }
             } else {
-                // Not converged
-                raise = raise*0.5;
+                // The nominal increment can exceed the clipped trial at full source.
+                raise = std::min(raise, 1.0-goodFactor)*0.5;
 
                 // Restore old solution
                 core.restoreState(stateNdx);

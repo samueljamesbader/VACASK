@@ -162,6 +162,7 @@ prepare_binary_test(test_blaslapack.cpp)
 prepare_binary_test(test_densematrix.cpp)
 prepare_binary_test(test_integcoffs.cpp)
 prepare_binary_test(test_hbcore.cpp)
+prepare_binary_test(test_hmtpsrc.cpp)
 
 prepare_netlist_test(test_op.sim)
 prepare_netlist_test(test_opnl.sim)
