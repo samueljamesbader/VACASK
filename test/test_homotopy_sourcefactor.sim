@@ -1,0 +1,130 @@
+Manual and automatic source scaling agree for voltage and current sources
+
+ground 0
+
+load "resistor.osdi"
+
+model resistor resistor
+model vsource vsource
+model isource isource
+
+v1 (nv 0) vsource dc=2 mag=2 phase=30 $mfactor=3
+rv (nv 0) resistor r=1k
+i1 (0 ni) isource dc=2m mag=2m phase=30 $mfactor=3
+ri (ni 0) resistor r=1k
+
+control
+  abort always
+  options rawfile="binary" strictsave=1 reltol=1e-12 vntol=1e-12 abstol=1e-15
+  options op_homotopy=[] hb_homotopy=[]
+  save default p(v1,v) p(v1,i) p(i1,v) p(i1,i)
+
+  analysis op_default op
+  options homotopy_sourcefactor=0
+  analysis op_zero op
+  options homotopy_sourcefactor=.25
+  analysis op_quarter op
+  options op_skipinitial=1 op_homotopy=["src"] homotopy_srcstep=.25
+  analysis op_stepped op
+  options op_skipinitial=0 op_homotopy=[] homotopy_sourcefactor=1
+  analysis op_restored op
+
+  alter instance("v1") type="sine" sinedc=1 ampl=.5 freq=1k tdphase=90
+  alter instance("i1") type="sine" sinedc=1m ampl=.5m freq=1k tdphase=90
+  options homotopy_sourcefactor=0
+  analysis tran_zero tran stop=2m step=10u icmode="op"
+  options homotopy_sourcefactor=.25
+  analysis tran_quarter tran stop=2m step=10u icmode="op"
+  options homotopy_sourcefactor=1
+  analysis tran_restored tran stop=2m step=10u icmode="op"
+
+  // HB exposes Fourier unknowns, not the instantaneous device output variables.
+  clear saves
+  save default
+  analysis hb_default hb freq=[1k] nharm=3 truncate="box"
+  options homotopy_sourcefactor=0
+  analysis hb_zero hb freq=[1k] nharm=3 truncate="box"
+  options homotopy_sourcefactor=.25
+  analysis hb_quarter hb freq=[1k] nharm=3 truncate="box"
+  options hb_skipinitial=1 hb_homotopy=["src"]
+  analysis hb_stepped hb freq=[1k] nharm=3 truncate="box"
+  options hb_skipinitial=0 hb_homotopy=[] homotopy_sourcefactor=1
+  analysis hb_restored hb freq=[1k] nharm=3 truncate="box"
+
+  // Small-signal magnitudes are independent of the large-signal source factor.
+  options homotopy_sourcefactor=0
+  analysis ac_zero ac values=[1k]
+  analysis inc_zero dcinc
+  options homotopy_sourcefactor=.25
+  analysis ac_quarter ac values=[1k]
+  analysis inc_quarter dcinc
+  options homotopy_sourcefactor=1
+  analysis ac_restored ac values=[1k]
+  analysis inc_restored dcinc
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "runme.py" <<<FILE
+from __future__ import annotations
+
+import sys
+
+import numpy as np
+
+from vacask.rawfile import rawread
+from vacask.runtest import isTest
+
+# Analyses that run at a given source factor, in the order the control block runs them.
+OP_FACTORS = {"default": 1.0, "zero": 0.0, "quarter": 0.25, "stepped": 0.25, "restored": 1.0}
+TRAN_FACTORS = {"zero": 0.0, "quarter": 0.25, "restored": 1.0}
+AC_SUFFIXES = ("zero", "quarter", "restored")
+
+passed: list[bool] = []
+
+
+def close(name: str, actual, expected, atol: float) -> None:
+    values = np.asarray(actual)
+    error = np.abs(values - expected)
+    ok = bool(np.all(np.isfinite(values)) and np.all(error < atol))
+    passed.append(ok)
+    print(name, ok, "max error", np.max(error))
+
+
+def check_nodes(name: str, data, waveform) -> None:
+    close(f"{name} voltage drive", data["nv"], waveform, 1e-9)
+    close(f"{name} current drive", data["ni"], 3 * waveform, 1e-9)
+    close(f"{name} voltage-source replica current", data["v1:flow(br)"], -waveform / 3000, 1e-12)
+
+
+def check_outputs(name: str, data, waveform) -> None:
+    check_nodes(name, data, waveform)
+    close(f"{name} reported current-source replica current", data["i1.i"], waveform / 1000, 1e-12)
+    close(f"{name} reported current-source voltage", data["i1.v"], -3 * waveform, 1e-9)
+    close(f"{name} reported voltage-source voltage", data["v1.v"], waveform, 1e-9)
+    close(f"{name} reported voltage-source replica current", data["v1.i"], -waveform / 3000, 1e-12)
+
+
+for suffix, factor in OP_FACTORS.items():
+    name = f"op_{suffix}"
+    check_outputs(name, rawread(f"{name}.raw").get(), 2 * factor)
+
+for suffix, factor in TRAN_FACTORS.items():
+    name = f"tran_{suffix}"
+    data = rawread(f"{name}.raw").get()
+    waveform = factor * (1 + 0.5 * np.cos(2 * np.pi * 1000 * data["time"]))
+    check_outputs(name, data, waveform)
+
+for suffix, factor in OP_FACTORS.items():
+    name = f"hb_{suffix}"
+    data = rawread(f"{name}.raw").get()
+    close(f"{name} Fourier grid", np.real(data["frequency"]), np.arange(4) * 1000, 1e-9)
+    check_nodes(name, data, factor * np.array([1, 0.5, 0, 0]))
+
+for suffix in AC_SUFFIXES:
+    check_nodes(f"ac_{suffix}", rawread(f"ac_{suffix}.raw").get(), 2 * np.exp(1j * np.pi / 6))
+    check_nodes(f"inc_{suffix}", rawread(f"inc_{suffix}.raw").get(), 2.0)
+
+if isTest():
+    sys.exit(not all(passed))
+>>>FILE

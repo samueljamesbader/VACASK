@@ -165,6 +165,7 @@ prepare_binary_test(test_hbcore.cpp)
 prepare_binary_test(test_hmtpsrc.cpp)
 
 prepare_netlist_test(test_op.sim)
+prepare_netlist_test(test_homotopy_sourcefactor.sim)
 prepare_netlist_test(test_opnl.sim)
 prepare_netlist_test(test_opnodeset.sim)
 prepare_netlist_test(test_opstore.sim)

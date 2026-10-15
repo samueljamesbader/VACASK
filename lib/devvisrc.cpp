@@ -1378,7 +1378,8 @@ template<> bool BuiltinVSourceInstance::loadCore(Circuit& circuit, CommonData& c
 template<> bool BuiltinISourceInstance::evalCore(Circuit& circuit, CommonData& commons, EvalSetup& evalSetup, ErrorConsumer& errors) {
     auto& p = params.core();
     auto& d = data.core();
-    auto sourceFactor = commons.sourcescalefactor;
+    const auto& options = circuit.simulatorOptions().core();
+    const auto sourceFactor = commons.sourcescalefactor*options.homotopy_sourcefactor;
     
     // Evaluate, placeholder for bypass implementation
     auto [val, nextBreakpoint] = sourceCompute(p, d, evalSetup.time);
