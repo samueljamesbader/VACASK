@@ -58,6 +58,7 @@ public:
         ErrorConsumer& ec
     ) override;
     virtual bool evalAndLoad(Circuit& circuit, CommonData& commons, EvalSetup* evalSetup, LoadSetup* loadSetup, ErrorConsumer& errors, Device::EvalPtr from=Device::EvalPtr::begin, Device::EvalPtr to=Device::EvalPtr::end) override;
+    bool accept(Circuit& circuit) override;
     Model* createModel(Circuit& circuit, Instance* parentInstance, RpnEvaluator& evaluator, const PTModel& parsedModel, Status& s=Status::ignore) override;
     void dump(int indent, std::ostream& os) const override;
 
@@ -188,6 +189,9 @@ public:
     // Absdelay information
     inline size_t absdelayCount() const { return osdiFile->absdelayCount(index_); };
     inline const OsdiAbsDelay* absdelays() const { return osdiFile->absdelays(index_); };
+
+    // Hidden state
+    inline bool hasHiddenState() const { return osdiFile->hasHiddenState(index_); };
     
     // Parameter cleanup (called in instance and model destructor)
     bool freeValues(void* coreMod, void* coreInst);

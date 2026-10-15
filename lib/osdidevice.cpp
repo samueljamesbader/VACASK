@@ -29,6 +29,9 @@ OsdiDevice::OsdiDevice(OsdiFile* of, int descriptorIndex, Id asName, Loc locatio
     if (osdiFile->usesAbstime(index_)) {
         setFlags(Flags::UsesAbstime);
     }
+    if (hasHiddenState()) {
+        setFlags(Flags::HiddenState);
+    }
     buildLoadPrefetchOffsets();
 }
 
@@ -553,7 +556,18 @@ bool OsdiDevice::evalAndLoad(Circuit& circuit, CommonData& commons, EvalSetup* e
             break;
         }
     }
-    
+
+    return true;
+}
+
+bool OsdiDevice::accept(Circuit& circuit) {
+    // Called only if device has hidden state (see Circuit::accept())
+    for(auto model : models()) {
+        auto coreMod = static_cast<OsdiModel*>(model)->core();
+        for(auto instance : model->instances()) {
+            descriptor_->accept(static_cast<OsdiInstance*>(instance)->core(), coreMod);
+        }
+    }
     return true;
 }
 
@@ -707,6 +721,9 @@ void OsdiDevice::dump(int indent, std::ostream& os) const {
     }
     if (absdelayCount()>0) {
         os << "    uses absdelay()\n";
+    }
+    if (hasHiddenState()) {
+        os << "    has hidden state\n";
     }
     if (checkFlags(Device::Flags::Bypassable)) {
         os << "    bypassable\n";

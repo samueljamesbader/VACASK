@@ -1057,6 +1057,11 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         co_yield CoreState::Aborted;
     }
 
+    // Accept point at t=0 in devices
+    if (!circuit.accept()) {
+        co_yield CoreState::Aborted;
+    }
+
     // Call onTimeStepAccepted for point at t=0
     auto [onTsAcceptOk0, stepBound0] = onTimestepAccepted(0.0, 0.0, 1, errors);
     if (!onTsAcceptOk0) {
@@ -1870,6 +1875,11 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             }
             
             setProgress(tSolve, tSolve);
+
+            // Accept point in devices
+            if (!circuit.accept()) {
+                co_yield CoreState::Aborted;
+            }
 
             // Notify subclasses (e.g. PssTranCore) of the accepted point.
             // Pass 'order' (the order used by integCoeffs at this step), not

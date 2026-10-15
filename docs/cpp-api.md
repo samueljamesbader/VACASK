@@ -261,7 +261,7 @@ OpenvafCompiler(
 Both constructor arguments are optional and are simply stored - the constructor does no filesystem or process work itself; compilation happens lazily, the first time a loaded `.va` file actually needs it (no matching `.osdi` file, or one older than the source).
 
 - `compiler` - path or bare name of the OpenVAF-Reloaded binary. Omitted (`std::nullopt`, as in `OpenvafCompiler comp;` above), it falls back to `defaultOpenVafBinaryName()` (`"openvaf-r"`/`"openvaf-r.exe"`), resolved the same way `vacask` itself resolves it: the directory the simulator is installed in, then the system `PATH` (see [Loading Devices](cir-loading.md)).
-- `compilerArgs` - extra command-line arguments prepended before the `-o <output> <input.va>` arguments compilation always appends. Omitted, no extra arguments are passed.
+- `compilerArgs` - extra command-line arguments prepended before the `-o <output> <input.va>` arguments compilation always appends. Omitted, no extra arguments are passed. A `load` directive's `cmdline` parameter adds per-file arguments after these.
 
 `vacask`'s own driver (`simulator/main.cpp`) instead passes both explicitly, sourced from the TOML config file's `[Binaries]` section:
 

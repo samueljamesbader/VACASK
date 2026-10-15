@@ -160,7 +160,7 @@ class Analysis;
 // Return value: ok, compiled file
 class SourceCompiler {
 public:
-    virtual std::tuple<bool, bool> compile(const std::string& timeRefCanonicalPath, const std::string& fileName, const std::string& canonicalPath, std::string& outputCanonicalPath, Status& s=Status::ignore) = 0;
+    virtual std::tuple<bool, bool> compile(const std::string& timeRefCanonicalPath, const std::string& fileName, const std::string& canonicalPath, const std::vector<std::string>& customArgs, std::string& outputCanonicalPath, Status& s=Status::ignore) = 0;
 };
 
 // Resolver for accessing $temp from simulator options
@@ -491,6 +491,7 @@ public:
     std::tuple<bool, bool, bool> setup(CommonData& commons, bool forceFull, DeviceRequests* devReq, Status& s=Status::ignore);
     bool setStaticTolerances(CommonData& commons, Status& s=Status::ignore);
     bool preAnalysis(Status& s=Status::ignore);
+    bool accept();
     bool nodeOrdering(Status& s=Status::ignore);
     bool bind(
         CSCMatrixAccess* matResist, Component compResist, const std::optional<MatrixEntryPosition>& mepResist, 

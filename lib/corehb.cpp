@@ -602,6 +602,12 @@ bool HBCore::rebuild(ErrorConsumer& errors) {
         return false;
     }
 
+    // Check if any device has hidden state
+    if (circuit.usesIllegalDeviceFeatures(DeviceFlags::HiddenState, DeviceFlags::None, errors)) {
+        errors.push(HbHiddenStateUnsupported{});
+        return false;
+    }
+
     // solve=0 ... evaluate, collect spurs and timepoints from stored solution, 
     //             set up solution from stored solution
     //             prepare for linearized circuit evaluation, do not build Jacobian

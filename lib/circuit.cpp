@@ -183,7 +183,8 @@ API:
   Instance::buildHierarchy()      - build subhierarchy, implicitly also propagates parameters
 */
 
-static Id loadMapId = Id::createStatic("map"); 
+static Id loadMapId = Id::createStatic("map");
+static Id loadCmdlineId = Id::createStatic("cmdline");
 
 Circuit::Circuit(ParserTables& tab, SourceCompiler* compiler, Status& s) 
     : valid(false), tables_(tab), title_("Untitled"), 
@@ -251,7 +252,8 @@ Circuit::Circuit(ParserTables& tab, SourceCompiler* compiler, Status& s)
     //   If [] loads nothing. 
     //   [ "*", "*"] loads all modules without renaming. 
     //   [ "*", "pfx_*" ] loads all modules and prefixes the names with "pfx_"
-    //   If there are multiple pairs with <from>="*" only the first one is used. 
+    //   If there are multiple pairs with <from>="*" only the first one is used.
+    //   cmdline (string vector) : extra compiler arguments, appended after the platform arguments
 
     // for(auto itld=tables_.loads().cbegin(); itld!=tables_.loads().cend(); ++itld) {
     for(auto& itld : tables_.loads()) {
@@ -259,7 +261,8 @@ Circuit::Circuit(ParserTables& tab, SourceCompiler* compiler, Status& s)
         auto extension = std::filesystem::path(fileName).extension();
         
         const StringVector* map = nullptr;
-        
+        StringVector cmdline;
+
         // Get parameters
         for(auto &par : itld.parameters().values()) {
             Id nameId = par.name();
@@ -282,6 +285,19 @@ Circuit::Circuit(ParserTables& tab, SourceCompiler* compiler, Status& s)
                             return;
                         }
                     }
+                }
+            } else if (nameId==loadCmdlineId) {
+                if (!par.val().isVector()) {
+                    s.set(Status::BadArguments, "Parameter must be a vector.");
+                    s.extend(itld.location());
+                    return;
+                } else if (par.val().size()>0) {
+                    if (par.val().type()!=Value::Type::StringVec) {
+                        s.set(Status::BadArguments, "Parameter must be a string vector.");
+                        s.extend(itld.location());
+                        return;
+                    }
+                    cmdline = par.val().val<const StringVector>();
                 }
             } else {
                 // Don't know this parameter
@@ -338,7 +354,7 @@ Circuit::Circuit(ParserTables& tab, SourceCompiler* compiler, Status& s)
         bool compiled = false;
         if (compiler) {
             // Try compiling of needed
-            std::tie(ok, compiled) = compiler->compile(loadDirectiveCanonicalPath, fileName, canonicalPath, outputPath, s);
+            std::tie(ok, compiled) = compiler->compile(loadDirectiveCanonicalPath, fileName, canonicalPath, cmdline, outputPath, s);
         } else {
             // No compilation, just assume ok, file was not compiled
             ok = true;
@@ -1097,6 +1113,19 @@ UnknownIndex Circuit::collapseFind(UnknownIndex u) {
     return u;
 }
 
+bool Circuit::accept() {
+    // Accept the last evaluated solution
+    for(auto& dev : devices) {
+        if (!dev->checkFlags(Device::Flags::HiddenState)) {
+            continue;
+        }
+        if (!dev->accept(*this)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Driver function for collapsing two nodes, called by instances
 bool Circuit::collapseNodes(Node* n1, Node* n2, Status& s) {
     // Collapsing node to itself, nothing to do
@@ -1147,6 +1176,9 @@ bool Circuit::usesIllegalDeviceFeatures(Device::Flags prohibitedFeatures, Device
             }
             if (bool(matched & DeviceFlags::UsesAbstime)) {
                 txt += std::string((txt.size() ? ", " : "")) + "depends on time";
+            }
+            if (bool(matched & DeviceFlags::HiddenState)) {
+                txt += std::string((txt.size() ? ", " : "")) + "hidden state";
             }
             ec.push(CircuitIllegalDeviceFeatures{d->name(), std::move(txt)});
             return true;

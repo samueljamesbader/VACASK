@@ -5,7 +5,7 @@ The `load` directive makes device modules available to the netlist. VACASK loads
 ## Syntax
 
 ```text
-load "path" [map=["from1", "to1", ...]]
+load "path" [map=["from1", "to1", ...]] [cmdline=["arg1", "arg2", ...]]
 ```
 
 `load` is only allowed at the toplevel. It cannot appear inside a subcircuit definition.
@@ -29,6 +29,8 @@ By default VACASK searches for the OpenVAF-Reloaded compiler in the directory wh
 openvaf = "/path/to/openvaf-r"
 openvaf_args = ["--extra-arg", "value"]
 ```
+
+Per-file compiler arguments can be passed with the optional `cmdline` parameter (a string vector). They are appended after the arguments from the config file. If `cmdline` is given, the module is also recompiled when the file containing the `load` directive is newer than the `.osdi` file.
 
 ## Module naming
 
@@ -57,4 +59,5 @@ load "resistor.osdi"
 load "spice/diode.osdi"
 load "mybip.osdi" map=["mybip", "bjt"]
 load "alldevices.osdi" map=["*", "lib_*"]
+load "mymodel.va" cmdline=["--allow", "variant_const_simparam"]
 ```

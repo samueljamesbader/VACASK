@@ -81,6 +81,7 @@
 #define NOISE_TYPE_TABLE 2
 
 #define MODULEFLAG_ABSTIME 1
+#define MODULEFLAG_HIDDEN_STATE 2
 
 typedef struct OsdiLimFunction {
   char *name;
@@ -129,6 +130,13 @@ typedef struct OsdiJacobianEntry {
   uint32_t react_ptr_off;
   uint32_t flags;
 }OsdiJacobianEntry;
+
+typedef struct OsdiJacobianValue {
+  uint32_t resist_flags;
+  uint32_t react_flags;
+  uint32_t resist_off;
+  uint32_t react_off;
+}OsdiJacobianValue;
 
 typedef struct OsdiNode {
   char *name;
@@ -238,6 +246,8 @@ typedef struct OsdiDescriptor {
   uint32_t module_flags;
   uint32_t absdelay_count;
   OsdiAbsDelay *absdelays;
+  OsdiJacobianValue *jacobian_values;
+  void (*accept)(void *inst, void *model);
 }OsdiDescriptor;
 
 typedef struct OsdiNature {

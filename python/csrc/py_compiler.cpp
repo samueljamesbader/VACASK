@@ -27,7 +27,8 @@ void InitCompilerModule(py::module &m) {
             [](sim::OpenvafCompiler& self,
                 const std::string& loadDirectiveCanonicalPath,
                 const std::string& fileName,
-                const std::string& canonicalPath) {
+                const std::string& canonicalPath,
+                const std::vector<std::string>& customArgs) {
 
                 std::string outputCanonicalPath;
                 sim::Status status;
@@ -36,6 +37,7 @@ void InitCompilerModule(py::module &m) {
                     self.compile(loadDirectiveCanonicalPath,
                                     fileName,
                                     canonicalPath,
+                                    customArgs,
                                     outputCanonicalPath,
                                     status);
 
@@ -46,7 +48,8 @@ void InitCompilerModule(py::module &m) {
             },
             py::arg("load_directive_canonical_path"),
             py::arg("file_name"),
-            py::arg("canonical_path"));
+            py::arg("canonical_path"),
+            py::arg("custom_args") = std::vector<std::string>{});
 }
         
       

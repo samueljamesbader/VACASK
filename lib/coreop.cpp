@@ -604,8 +604,12 @@ CoreCoroutine OperatingPointCore::coroutine(bool continuePrevious, ErrorConsumer
             // No algorithm tried
             errors.push(OpNoAlgorithm{});
         } else if (converged_) {
-            // Tried and converged, write results
-            if (outfile && params.write) {
+            // Tried and converged, accept solution in devices
+            if (acceptSwitch && !circuit.accept()) {
+                converged_ = false;
+            }
+            // Write results
+            if (converged_ && outfile && params.write) {
                 if (!outfile->addPoint(errors)) {
                     converged_ = false;
                 }

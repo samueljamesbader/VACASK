@@ -261,6 +261,9 @@ public:
     // Does the device use $abstime
     bool usesAbstime(OsdiDeviceIndex deviceIndex) const { return descriptors[deviceIndex]->module_flags & MODULEFLAG_ABSTIME; };
 
+    // Does the device have hidden state (OSDI 0.5 only)
+    bool hasHiddenState(OsdiDeviceIndex deviceIndex) const { return experimental && (descriptors[deviceIndex]->module_flags & MODULEFLAG_HIDDEN_STATE); };
+
     // Access to nonzero entry indices
     auto& nonzeroResistiveResiduals(OsdiDeviceIndex deviceIndex) { return nonzeroResistiveResNdx[deviceIndex]; };
     auto& nonzeroReactiveResiduals(OsdiDeviceIndex deviceIndex) { return nonzeroReactiveResNdx[deviceIndex]; };

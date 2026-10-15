@@ -12,6 +12,8 @@ namespace NAMESPACE {
 OperatingPoint::OperatingPoint(Id name, Circuit& circuit, PTAnalysis& ptAnalysis) 
     : Analysis(name, circuit, ptAnalysis),
       core(*this, params.core(), circuit, commons, jac, solution, states, delayLines_, delayBindings_) {
+    // Standalone OP accepts its solution, OP cores inside other analyses do not
+    core.enableAccept(true);
 };
 
 Analysis* OperatingPoint::create(PTAnalysis& ptAnalysis, Circuit& circuit, Status& s) {

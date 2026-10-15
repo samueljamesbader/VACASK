@@ -124,6 +124,7 @@ ERRORCLASS(HbNodesetIncomplete)
 END_ERRORCLASS(HbNodesetIncomplete);
 
 SIMPLE_ERRORCLASS(HbVariableDelayUnsupported, "HB solver cannot handle circuits with variable delay.");
+SIMPLE_ERRORCLASS(HbHiddenStateUnsupported, "HB solver cannot handle circuits with hidden state.");
 
 SIMPLE_ERRORCLASS(HbBindFailed, "Failed to bind the HB Jacobian.");
 

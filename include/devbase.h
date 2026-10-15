@@ -46,7 +46,9 @@ enum class DeviceFlags : uint16_t {
     // Uses variable absdelay
     VariableAbsdelay = 64, 
     // Depends on $abstime
-    UsesAbstime = 128, 
+    UsesAbstime = 128,
+    // Has hidden state
+    HiddenState = 256,
 };
 DEFINE_FLAG_OPERATORS(DeviceFlags);
 
@@ -146,7 +148,10 @@ public:
 
     // Evaluate instances and load results
     virtual bool evalAndLoad(Circuit& circuit, CommonData& commons, EvalSetup* evalSetup, LoadSetup* loadSetup, ErrorConsumer& errors, EvalPtr from=EvalPtr::begin, EvalPtr to=EvalPtr::end) { return true; };
-    
+
+    // Accept the last evaluated solution (commits hidden state)
+    virtual bool accept(Circuit& circuit) { return true; };
+
     // A model created with this method is owned by the circuit. 
     // No need to delete it manually, it will get deleted when the circuit is deleted. 
     // The evaluator's latest context must be the parent instance's context. 

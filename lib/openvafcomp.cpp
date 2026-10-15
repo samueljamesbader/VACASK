@@ -9,16 +9,18 @@ namespace NAMESPACE {
 // loadDirectiveCanonicalPath is the canonical path to the file with the load directive
 // fileName is the name of file from the load directive
 // canonicalPath is the canonical path of the found file
+// customArgs are appended after the platform arguments
 // outputCanonicalPath is the canonical path of the output file
 // 
 // if extension is .va
 //   look for .osdi in the current directory
-//   if found 
-//     if .osdi file is older than .va file
+//   if found
+//     if .osdi file is older than .va file or
+//        custom arguments are given and .osdi file is older than the file with the load directive
 //       compile, store in the same directory
 //   else
 //     compile, store in the same directory
-std::tuple<bool, bool> OpenvafCompiler::compile(const std::string& loadDirectiveCanonicalPath, const std::string& fileName, const std::string& canonicalPath, std::string& outputCanonicalPath, Status& s) {
+std::tuple<bool, bool> OpenvafCompiler::compile(const std::string& loadDirectiveCanonicalPath, const std::string& fileName, const std::string& canonicalPath, const std::vector<std::string>& customArgs, std::string& outputCanonicalPath, Status& s) {
     auto extension = std::filesystem::path(fileName).extension();
     if (extension==".va" || extension==".VA") {
         // Found a .va file, see if we need to compile it
@@ -60,6 +62,11 @@ std::tuple<bool, bool> OpenvafCompiler::compile(const std::string& loadDirective
             if (vaModificationTime>osdiModificationTime) {
                 compile = true;
             }
+            // Custom arguments may have changed with the file containing the load directive
+            if (customArgs.size()>0 && loadDirectiveCanonicalPath.size()>0 &&
+                std::filesystem::last_write_time(loadDirectiveCanonicalPath)>osdiModificationTime) {
+                compile = true;
+            }
         }
 
         // Compile
@@ -71,6 +78,7 @@ std::tuple<bool, bool> OpenvafCompiler::compile(const std::string& loadDirective
             if (compilerArgs.has_value()) {
                 args = *compilerArgs;
             }
+            args.insert(args.end(), customArgs.begin(), customArgs.end());
             args.push_back("-o");
             args.push_back(std::move(outputPath.string()));
             args.push_back(std::move(vaFile.string()));

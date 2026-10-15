@@ -154,7 +154,11 @@ public:
     RealSparseSolver* linearSolver() { return nrSolver.linearSolver(); };
 
     void enableNodesets(bool enable) { nodesetsMasterSwitch = enable; };
-    
+
+    // Call accept() on devices after convergence
+    // Only standalone OP enables it, analyses using an OP core (e.g. tran) accept their solutions themselves
+    void enableAccept(bool enable) { acceptSwitch = enable; };
+
     void dump(std::ostream& os) const;
 
     static Id solutionTag;
@@ -190,6 +194,7 @@ private:
     OperatingPointParameters& params;
 
     bool nodesetsMasterSwitch;
+    bool acceptSwitch {false};
 };
 
 }
