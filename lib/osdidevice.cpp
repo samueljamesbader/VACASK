@@ -571,6 +571,47 @@ bool OsdiDevice::accept(Circuit& circuit) {
     return true;
 }
 
+bool OsdiDevice::init(Circuit& circuit, bool force) {
+    // Called only if device has hidden state (see Circuit::init())
+    for(auto model : models()) {
+        auto coreMod = static_cast<OsdiModel*>(model)->core();
+        for(auto instance : model->instances()) {
+            if (force || instance->checkFlags(Instance::Flags::NeedsInit)) {
+                descriptor_->init_hidden(static_cast<OsdiInstance*>(instance)->core(), coreMod);
+                instance->clearFlags(Instance::Flags::NeedsInit);
+            }
+        }
+    }
+    return true;
+}
+
+bool OsdiDevice::reset(Circuit& circuit, CommonData& commons, DeviceRequests* devReq, Status& s) {
+    // Called only if device has hidden state (see Circuit::reset())
+    const auto& opt = circuit.simulatorOptions().core();
+    OsdiSimParas sp;
+
+    // Allocate tables on stack
+    double dblArray[numSimParas];
+    char* chrPtrArray[numSimStrParas];
+
+    populateSimParas(sp, opt, commons, dblArray, chrPtrArray);
+    for(auto model : models()) {
+        for(auto instance : model->instances()) {
+            // Force instance setup, Verilog-A $temperature is in K, convert the value given by options (in C)
+            auto [ok, unknownsChanged, sparsityChanged] = static_cast<OsdiInstance*>(instance)->setupWrapper(circuit, sp, opt.temp+273.15, true, devReq, s);
+            if (!ok) {
+                return false;
+            }
+            // Circuit is consistent, reset must not change unknowns or sparsity
+            if (unknownsChanged || sparsityChanged) {
+                s.set(Status::InternalError, "Hidden state reset changed unknowns or sparsity of instance '"+std::string(instance->name())+"'.");
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 void OsdiDevice::populateSimParas(OsdiSimParas& sp, const SimulatorOptions& opt, const CommonData& commons, double* dblArray, char** chrPtrArray) {
     // dblArray and chrPtrArray should be allocated on stack to save time
     // and sized numSimParas/numSimStrParas

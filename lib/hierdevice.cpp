@@ -302,8 +302,8 @@ HierarchicalInstance::HierarchicalInstance(HierarchicalModel* mod, Id name, Inst
         mod->getParameter(i, parameters[i]);
     }
 
-    // Clear Flags::NeedsSetup because hierarchical instances do not need to be set up
-    clearFlags(Flags::NeedsSetup);
+    // Clear Flags::NeedsSetup and Flags::NeedsInit because hierarchical instances do not need to be set up/initialized
+    clearFlags(Flags::NeedsSetup | Flags::NeedsInit);
 
     setFlags(Flags::IsValid);
 }

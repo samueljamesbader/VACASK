@@ -152,6 +152,13 @@ public:
     // Accept the last evaluated solution (commits hidden state)
     virtual bool accept(Circuit& circuit) { return true; };
 
+    // Initialize hidden state
+    virtual bool init(Circuit& circuit, bool force) { return true; };
+
+    // Reset hidden state (sets up all instances, restores the state set by analog initial)
+    // A change of unknowns or sparsity is an error
+    virtual bool reset(Circuit& circuit, CommonData& commons, DeviceRequests* devReq, Status& s=Status::ignore) { return true; };
+
     // A model created with this method is owned by the circuit. 
     // No need to delete it manually, it will get deleted when the circuit is deleted. 
     // The evaluator's latest context must be the parent instance's context. 
@@ -285,23 +292,25 @@ protected:
 };
 
 
-enum class InstanceFlags : uint8_t {
+enum class InstanceFlags : uint16_t {
     // Parameters changed, need to propagate them
     ParamsChanged = 1, 
+    // Hidden state needs to be initialized
+    NeedsInit = 2,
     // Instance needs to be set up
-    NeedsSetup = 2, 
+    NeedsSetup = 4, 
     // Instance was setup up before, we can compare node collapsing to previous state
-    HasSetupHistory = 4, 
+    HasSetupHistory = 8, 
     // Instance is valid
-    IsValid = 8, 
+    IsValid = 16, 
     // Limiting applied
-    LimitingApplied = 16, 
+    LimitingApplied = 32, 
     // Has device history, we can check for convergence
-    HasDeviceHistory = 32, 
+    HasDeviceHistory = 64, 
     // Device output is converged
-    OutputConverged = 64, 
+    OutputConverged = 128, 
     // Device is bypassed
-    Bypassed = 128, 
+    Bypassed = 256,
 };
 DEFINE_FLAG_OPERATORS(InstanceFlags);
 

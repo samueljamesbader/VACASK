@@ -730,6 +730,14 @@ bool Circuit::buildEntityLists(Status& s) {
     for(auto& [name, instPtr] : instanceOrder) {
         instPtr->model()->addInstance(instPtr);
     }
+    // Does any device with hidden state have instances
+    clearFlags(Flags::HiddenState);
+    for(auto& it : devices) {
+        if (it->checkFlags(Device::Flags::HiddenState) && it->instanceCount()>0) {
+            setFlags(Flags::HiddenState);
+            break;
+        }
+    }
     return true;
 }
 
@@ -962,6 +970,14 @@ bool Circuit::elaborate(
     CommonData commons;
     // Fill commons with current simulator options because setup() needs them. 
     commons.fromOptions(simOptions.core());
+
+    // Initialize hidden state before setup
+    if (!init(true)) {
+        s.set(Status::CreationFailed, "Initial hidden state initialization failed.");
+        tables_.accounting().acctNew.telab += Accounting::wclkDelta(t0);
+        return false;
+    }
+
     auto [ok, unknownsChanged, sparsityChanged] = setup(commons, true, devReq, s);
     if (!ok) {
         s.extend("Initial circuit setup failed.");
@@ -1120,6 +1136,32 @@ bool Circuit::accept() {
             continue;
         }
         if (!dev->accept(*this)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Circuit::init(bool forceFull) {
+    // Initialize hidden state
+    for(auto& dev : devices) {
+        if (!dev->checkFlags(Device::Flags::HiddenState)) {
+            continue;
+        }
+        if (!dev->init(*this, forceFull)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Circuit::reset(CommonData& commons, DeviceRequests* devReq, Status& s) {
+    // Reset hidden state
+    for(auto& dev : devices) {
+        if (!dev->checkFlags(Device::Flags::HiddenState)) {
+            continue;
+        }
+        if (!dev->reset(*this, commons, devReq, s)) {
             return false;
         }
     }

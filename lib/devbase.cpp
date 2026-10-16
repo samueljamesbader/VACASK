@@ -98,7 +98,7 @@ Instance::Instance(Model* model, Id name, Instance* parent, const PTInstance& pa
     if (parent) {
         parent->addChild(this);
     }
-    setFlags(Flags::NeedsSetup);
+    setFlags(Flags::NeedsSetup | Flags::NeedsInit);
 }
 
 // TODO: maybe find a faster way for checking this instead of linear search

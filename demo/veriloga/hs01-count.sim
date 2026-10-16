@@ -1,6 +1,7 @@
 Counting transient timesteps with a hidden state variable
 
 // The counter module declares an integer variable without initializing it.
+// It is set to -1 in the analog initial block.
 // Each evaluation increments it, so its value must be carried from one
 // evaluation to the next, i.e. it is a hidden state variable. OpenVAF
 // detects such variables only when the -s option is given. It is passed
@@ -8,8 +9,7 @@ Counting transient timesteps with a hidden state variable
 // The simulator keeps the value computed in the last accepted timestep.
 // The counter value is output as the voltage of node cnt.
 // Because the counter is incremented before it is output, the value at
-// t=0 is already 1 (from the evaluation at the operating point), i.e.
-// the counter equals the timepoint index plus 1.
+// t=0 is already 0, i.e. the counter equals the timepoint index.
 // A sinusoidal source drives an RC circuit so that the timestep varies.
 
 ground 0
@@ -42,8 +42,15 @@ module counter(cnt);
     output cnt;
     electrical cnt;
 
-    // Not initialized, carried from one evaluation to the next
+    // Not initialized
     integer count;
+
+    // Executed when instance is initialized 
+    // Start with -1 because first timepoint (index 0) 
+    // already increments the counter
+    analog initial begin
+        count = -1;
+    end
 
     analog begin
         count = count + 1;
@@ -68,7 +75,7 @@ ax1.set_ylabel('[V]')
 ax1.legend(loc='upper right')
 ax1.grid(True)
 ax2.plot(t, tran1['cnt'], '.-', label='counter')
-ax2.plot(t, np.arange(1, len(t)+1), '--', label='timepoint index + 1')
+ax2.plot(t, np.arange(len(t)), '--', label='timepoint index')
 ax2.set_xlabel('time [ms]')
 ax2.set_ylabel('count')
 ax2.legend(loc='upper left')

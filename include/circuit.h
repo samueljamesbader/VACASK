@@ -118,7 +118,8 @@ END_ERRORCLASS(CircuitIllegalDeviceFeatures);
 //        sort nodes: primary criterion: ground nodes first, 
 //                    secondary criterion: alphabetically by name
 //        assign initial (temprary) unknown indices to nodes
-//   8) Circuit::setup() (force full setup)
+//   8) Circuit::init() (force full hidden state initialization), then
+//      Circuit::setup() (force full setup)
 //      call Model::setup() and Instance::setup()
 //      detect whether node collapsing changed (i.e. list of unknowns changed)
 //            e.g. when a series resistance is 0 and causes two nodes to merge
@@ -191,7 +192,10 @@ enum class CircuitFlags : uint8_t {
     // set automatically whenever a hierarchy parameter changes. 
     HierarchyParametersChanged = 32,  
 
-    Elaborated = 64,  
+    Elaborated = 64,
+
+    // At least one instance of a device with hidden state exists, set by buildEntityLists()
+    HiddenState = 128,
 };
 DEFINE_FLAG_OPERATORS(CircuitFlags);
 
@@ -492,6 +496,8 @@ public:
     bool setStaticTolerances(CommonData& commons, Status& s=Status::ignore);
     bool preAnalysis(Status& s=Status::ignore);
     bool accept();
+    bool init(bool forceFull);
+    bool reset(CommonData& commons, DeviceRequests* devReq, Status& s=Status::ignore);
     bool nodeOrdering(Status& s=Status::ignore);
     bool bind(
         CSCMatrixAccess* matResist, Component compResist, const std::optional<MatrixEntryPosition>& mepResist, 

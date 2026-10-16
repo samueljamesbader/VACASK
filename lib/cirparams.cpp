@@ -418,6 +418,13 @@ std::tuple<bool, bool, bool> Circuit::elaborateChanges(
         hierarchyChanged || variablesChanged || hierarchyParametersChanged || 
         parametrizationAffectingOptionsChanged || mappingAffectingOptionsChanged
     ) {
+        // Initialize hidden state of instances created by hierarchy rebuild
+        if (hierarchyChanged && !init(false)) {
+            s.set(Status::CreationFailed, "Hidden state initialization failed.");
+            tables_.accounting().acctNew.tchgelab += Accounting::wclkDelta(t0);
+            return std::make_tuple(false, false, false);
+        }
+
         bool ok;
         std::tie(ok, unknownsChanged, sparsityChanged) = setup(commons, mappingAffectingOptionsChanged, devReq, s);
         if (!ok) {
