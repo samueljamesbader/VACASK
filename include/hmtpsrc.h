@@ -21,7 +21,7 @@ public:
     std::string formatProgress() const override;
 
 private:
-    const std::vector<Id>& alternativeHomotopy;
+    const std::vector<Id> alternativeHomotopy;
 };
 
 

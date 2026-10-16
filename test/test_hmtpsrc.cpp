@@ -45,6 +45,7 @@ public:
     std::tuple<bool, bool, bool, bool> runSolver(bool continuePrevious, ErrorConsumer& errors) override {
         (void)errors;
         srcFactor.push_back(commonData().sourcescalefactor);
+        gshunt.push_back(commonData().gshunt);
         continuation.push_back(continuePrevious);
         forcedBypass.push_back(commonData().requestForcedBypass);
         entryState.push_back(stateValue);
@@ -95,6 +96,7 @@ public:
     }
 
     std::vector<double> srcFactor;
+    std::vector<double> gshunt;
     std::vector<bool> continuation;
     std::vector<bool> forcedBypass;
     std::vector<double> entryState;
@@ -163,9 +165,7 @@ struct Scenario {
     }
 
     void run() {
-        // SourceStepping keeps a reference, so the vector must outlive the run.
-        const std::vector<Id> alternativeHomotopy;
-        SourceStepping homotopy(*fx.circuit, *core, alternativeHomotopy);
+        SourceStepping homotopy(*fx.circuit, *core);
         std::tie(converged, leave, std::ignore, std::ignore) = homotopy.run(errors);
     }
 };
@@ -174,6 +174,66 @@ void checkStorageCleaned(Scenario& s, const std::string& what) {
     check(s.core->deallocateCount==1, what+": state storage deallocated once");
     check(s.core->stateStorageSize()==0, what+": state slots released");
     check(near(s.commons->sourcescalefactor, 1.0), what+": source factor restored to 1.0");
+}
+
+void testInitialFailureWithDefaultAlternatives() {
+    std::cout << "== initial failure with default alternatives ==\n";
+    Scenario s(0.5, 3.0, 1e-7, 100, {
+        {false, false, 1},
+    });
+    if (!s.ready()) {
+        check(false, "fixture ready");
+        return;
+    }
+    s.run();
+
+    check(s.core->srcFactor==std::vector<double>{0.0}, "only the initial zero-source solve runs");
+    check(!s.converged && !s.leave, "initial failure reports no convergence without abort");
+    check(s.core->storeCount==0, "no failed solution stored");
+    check(s.core->restoreCount==0, "no accepted state to restore");
+    check(s.core->continuation==std::vector<bool>{false}, "initial solve has no continuation");
+    checkStorageCleaned(s, "initial failure");
+    check(!s.core->scriptExhausted, "initial failure does not attempt another solve");
+}
+
+void testTemporaryAlternatives() {
+    std::cout << "== temporary alternatives ==\n";
+    Scenario s(0.5, 3.0, 1e-7, 100, {
+        {false, false, 1},
+        {true,  false, 50},
+        {true,  false, 50},
+        {true,  false, 50},
+        {true,  false, 50},
+        {true,  false, 50},
+    });
+    if (!s.ready()) {
+        check(false, "fixture ready");
+        return;
+    }
+    s.setOption("homotopy_gminsteps", Value(Int(1)));
+    s.setOption("homotopy_gminfactor", Value(2.0));
+    s.setOption("homotopy_mingmin", Value(0.1));
+
+    SourceStepping homotopy(*s.fx.circuit, *s.core, std::vector<Id>{Homotopy::src, Homotopy::spice3Gmin});
+    std::tie(s.converged, s.leave, std::ignore, std::ignore) = homotopy.run(s.errors);
+
+    check(s.core->srcFactor==std::vector<double>{0.0, 0.0, 0.0, 0.0, 0.5, 1.0},
+          "fallback solves at zero source before source stepping resumes");
+    if (s.core->gshunt.size()!=6) {
+        check(false, "six solver calls");
+        return;
+    }
+    check(near(s.core->gshunt[1], 0.2), "source alternative skipped before gmin fallback starts");
+    check(near(s.core->gshunt[2], 0.1), "gmin fallback reaches its target");
+    check(near(s.core->gshunt[3], 0.0), "gmin fallback retries with the original shunt");
+    check(near(s.commons->gshunt, 0.0), "gmin fallback restores the original shunt");
+    check(s.converged && !s.leave, "temporary alternatives allow convergence without abort");
+    check(s.core->storeCount==3, "fallback solution and both source steps stored");
+    check(s.core->restoreCount==0, "accepted fallback and source steps need no restore");
+    check(s.core->continuation==std::vector<bool>{false, false, true, true, true, true},
+          "fallback starts fresh and source stepping continues its solution");
+    checkStorageCleaned(s, "temporary alternatives");
+    check(!s.core->scriptExhausted, "script covered every fallback and source solve");
 }
 
 void testClippedEndpoint() {
@@ -368,6 +428,8 @@ void testDisabled() {
 }
 
 int main() {
+    testInitialFailureWithDefaultAlternatives();
+    testTemporaryAlternatives();
     testClippedEndpoint();
     testNearOneGrowth();
     testUnclippedFailure();
