@@ -49,6 +49,10 @@ enum class DeviceFlags : uint16_t {
     UsesAbstime = 128,
     // Has hidden state
     HiddenState = 256,
+    // Gated global events
+    GatedGlobalEvents = 512, 
+    // Uses final_step construct
+    FinalStep = 1024, 
 };
 DEFINE_FLAG_OPERATORS(DeviceFlags);
 

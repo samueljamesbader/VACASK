@@ -32,6 +32,12 @@ OsdiDevice::OsdiDevice(OsdiFile* of, int descriptorIndex, Id asName, Loc locatio
     if (hasHiddenState()) {
         setFlags(Flags::HiddenState);
     }
+    if (hasGatedGlobalEvents()) {
+        setFlags(Flags::GatedGlobalEvents);
+    }
+    if (hasFinalStep()) {
+        setFlags(Flags::FinalStep);
+    }
     buildLoadPrefetchOffsets();
 }
 
@@ -768,6 +774,12 @@ void OsdiDevice::dump(int indent, std::ostream& os) const {
     }
     if (hasHiddenState()) {
         os << "    has hidden state\n";
+    }
+    if (hasGatedGlobalEvents()) {
+        os << "    has gated global events\n";
+    }
+    if (hasFinalStep()) {
+        os << "    uses final_step\n";
     }
     if (checkFlags(Device::Flags::Bypassable)) {
         os << "    bypassable\n";

@@ -194,6 +194,12 @@ public:
 
     // Hidden state
     inline bool hasHiddenState() const { return osdiFile->hasHiddenState(index_); };
+
+    // Uses final_step
+    inline bool hasFinalStep() const { return osdiFile->hasFinalStep(index_); };
+
+    // Gated initial_step/final_step events
+    inline bool hasGatedGlobalEvents() const { return osdiFile->hasGatedGlobalEvents(index_); };
     
     // Parameter cleanup (called in instance and model destructor)
     bool freeValues(void* coreMod, void* coreInst);

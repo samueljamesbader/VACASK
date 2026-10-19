@@ -178,7 +178,7 @@ private:
 };
 
 // Circuit
-enum class CircuitFlags : uint8_t {
+enum class CircuitFlags : uint16_t {
     VariablesChanged = 1, 
     HierarchyAffectingOptionsChanged = 2, 
     ParametrizationAffectingOptionsChanged = 4, 
@@ -196,6 +196,12 @@ enum class CircuitFlags : uint8_t {
 
     // At least one instance of a device with hidden state exists, set by buildEntityLists()
     HiddenState = 128,
+
+    // At least one instance of a device with gated global events (initial_step/final_step) exists
+    GatedGlobalEvents = 256, 
+
+    // At least one instance uses final_step
+    FinalStep = 512, 
 };
 DEFINE_FLAG_OPERATORS(CircuitFlags);
 

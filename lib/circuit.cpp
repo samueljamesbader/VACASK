@@ -738,6 +738,22 @@ bool Circuit::buildEntityLists(Status& s) {
             break;
         }
     }
+    // Does any device with gated global events have instances
+    clearFlags(Flags::GatedGlobalEvents);
+    for(auto& it : devices) {
+        if (it->checkFlags(Device::Flags::GatedGlobalEvents) && it->instanceCount()>0) {
+            setFlags(Flags::GatedGlobalEvents);
+            break;
+        }
+    }
+    // Does any device using final_step have instances
+    clearFlags(Flags::FinalStep);
+    for(auto& it : devices) {
+        if (it->checkFlags(Device::Flags::FinalStep) && it->instanceCount()>0) {
+            setFlags(Flags::FinalStep);
+            break;
+        }
+    }
     return true;
 }
 
@@ -1221,6 +1237,9 @@ bool Circuit::usesIllegalDeviceFeatures(Device::Flags prohibitedFeatures, Device
             }
             if (bool(matched & DeviceFlags::HiddenState)) {
                 txt += std::string((txt.size() ? ", " : "")) + "hidden state";
+            }
+            if (bool(matched & DeviceFlags::GatedGlobalEvents)) {
+                txt += std::string((txt.size() ? ", " : "")) + "gated global events";
             }
             ec.push(CircuitIllegalDeviceFeatures{d->name(), std::move(txt)});
             return true;

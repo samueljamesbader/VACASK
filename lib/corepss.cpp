@@ -83,8 +83,8 @@ bool PssCore::addDefaultOutputDescriptors(ErrorConsumer& errors) {
 bool PssCore::rebuild(ErrorConsumer& errors) {
     auto& options = circuit.simulatorOptions().core();
 
-    // Check if any device has delays or hidden state
-    if (circuit.usesIllegalDeviceFeatures(DeviceFlags::Absdelay | DeviceFlags::HiddenState, DeviceFlags::None, errors)) {
+    // Check if any device has delays, hidden state, or gated global events
+    if (circuit.usesIllegalDeviceFeatures(DeviceFlags::Absdelay | DeviceFlags::HiddenState | DeviceFlags::GatedGlobalEvents, DeviceFlags::None, errors)) {
         errors.push(PssCircuitUsesUnsupportedFeatures{});
         return false;
     }

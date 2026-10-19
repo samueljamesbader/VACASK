@@ -596,15 +596,9 @@ bool HBCore::rebuild(ErrorConsumer& errors) {
     // Size delay line information
     delayLines_.scale(circuit.delayHistoryCount());
     
-    // Check if any device has variable delays
-    if (circuit.usesIllegalDeviceFeatures(DeviceFlags::VariableAbsdelay, DeviceFlags::None, errors)) {
-        errors.push(HbVariableDelayUnsupported{});
-        return false;
-    }
-
-    // Check if any device has hidden state
-    if (circuit.usesIllegalDeviceFeatures(DeviceFlags::HiddenState, DeviceFlags::None, errors)) {
-        errors.push(HbHiddenStateUnsupported{});
+    // Check if any device has variable delays, hidden state, or gated global events
+    if (circuit.usesIllegalDeviceFeatures(DeviceFlags::VariableAbsdelay | DeviceFlags::HiddenState | DeviceFlags::GatedGlobalEvents, DeviceFlags::None, errors)) {
+        errors.push(HbCircuitUsesUnsupportedFeatures{});
         return false;
     }
 

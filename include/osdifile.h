@@ -264,6 +264,15 @@ public:
     // Does the device have hidden state (OSDI 0.5 only)
     bool hasHiddenState(OsdiDeviceIndex deviceIndex) const { return experimental && (descriptors[deviceIndex]->module_flags & MODULEFLAG_HIDDEN_STATE); };
 
+    // Does the device use final_step (OSDI 0.5 only)
+    bool hasFinalStep(OsdiDeviceIndex deviceIndex) const { return experimental && (descriptors[deviceIndex]->module_flags & MODULEFLAG_FINAL_STEP); };
+
+    // Are initial_step/final_step events gated, i.e. present and not compiled in compact mode (OSDI 0.5 only)
+    bool hasGatedGlobalEvents(OsdiDeviceIndex deviceIndex) const {
+        auto f = descriptors[deviceIndex]->module_flags;
+        return experimental && (f & (MODULEFLAG_INITIAL_STEP | MODULEFLAG_FINAL_STEP)) && !(f & MODULEFLAG_COMPACT);
+    };
+
     // Access to nonzero entry indices
     auto& nonzeroResistiveResiduals(OsdiDeviceIndex deviceIndex) { return nonzeroResistiveResNdx[deviceIndex]; };
     auto& nonzeroReactiveResiduals(OsdiDeviceIndex deviceIndex) { return nonzeroReactiveResNdx[deviceIndex]; };
