@@ -8,7 +8,9 @@ namespace NAMESPACE {
 Tran::Tran(Id name, Circuit& circuit, PTAnalysis& ptAnalysis) 
     : Analysis(name, circuit, ptAnalysis),
       opCore(*this, params.core().opParams, circuit, commons, jac, opSolution, states, delayLines_, delayBindings_),
-      tranCore(*this, params.core(), opCore, circuit, commons, jac, opSolution, solution, states, delayLines_, delayBindings_) { 
+      tranCore(*this, params.core(), opCore, circuit, commons, jac, opSolution, solution, states, delayLines_, delayBindings_) {
+    // Tran core accepts solutions itself
+    opCore.enableAccept(false);
 }
 
 Analysis* Tran::create(PTAnalysis& ptAnalysis, Circuit& circuit, Status& s) {

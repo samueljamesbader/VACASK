@@ -151,6 +151,7 @@ typedef struct EvalSetup {
     bool noiseAnalysis {};
     bool nodesetEnabled {};
     bool icEnabled {};
+    bool initialStep {};
 
     // Limiting control
     bool enableLimiting {}; 

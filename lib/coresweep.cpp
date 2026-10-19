@@ -40,6 +40,10 @@ bool ScalarSweep::advance() {
     return at_>=end;
 }
 
+bool ScalarSweep::lastPoint() const {
+    return at_==end-1;
+}
+
 std::string ScalarSweep::progress() const {
     return std::to_string(at_+1)+"/"+std::to_string(end);
 }
@@ -509,6 +513,15 @@ std::tuple<bool, Int> ParameterSweeper::advance() {
     setProgress(sweepPos, sweepPos);
     // If we reach this point, we have just reset the outermost sweep so we are done
     return std::make_tuple(true, 0);
+}
+
+bool ParameterSweeper::lastPoint() const {
+    for(auto& it : scalarSweeps) {
+        if (!it.lastPoint()) {
+            return false;
+        }
+    }
+    return true;
 }
 
 std::string ParameterSweeper::progress() const {

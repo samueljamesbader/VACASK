@@ -413,6 +413,9 @@ bool OperatingPointCore::evaluate(bool atNodeset, ErrorConsumer& errors) {
     // Set time to 0
     nrSolver.evalSetup().time = 0.0;
 
+    // Initial step gating
+    nrSolver.evalSetup().initialStep = commons.isInitialStep;
+
     // Make sure repositories are large enough
     auto n = circuit.unknownCount();
     solution.upsize(2, n+1);
@@ -514,6 +517,9 @@ CoreCoroutine OperatingPointCore::coroutine(bool continuePrevious, ErrorConsumer
 
     // Set time to 0
     nrSolver.evalSetup().time = 0.0;
+
+    // Initial step gating
+    nrSolver.evalSetup().initialStep = commons.isInitialStep;
 
     // Make sure repositories are large enough
     auto n = circuit.unknownCount();

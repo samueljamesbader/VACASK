@@ -242,6 +242,7 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
 
         // Main sweep loop
         bool haveStoredState = false;
+        bool firstPoint = true;
         // Initially the outermost sweep index increases
         advancedSweepIndex = 0;
         do {
@@ -267,6 +268,17 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
             if (!ok) {
                 s.extend("Failed to set circuit state.");
                 co_yield AnalysisState::Aborted;
+            }
+
+            // Set initial/final step flags
+            commons.isInitialStep = false;
+            commons.isFinalStep = false;
+            if (firstPoint) {
+                commons.isInitialStep = true;
+                firstPoint = false;
+            }
+            if (sweeper.lastPoint()) {
+                commons.isFinalStep = true;
             }
 
             // Need to re-bind sweeper if hierarchy changed
@@ -476,6 +488,10 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
             s.extend("Failed to set circuit state.");
             co_yield AnalysisState::Aborted;
         }
+
+        // Single step is both initial and final
+        commons.isInitialStep = true;
+        commons.isFinalStep = true;
 
         // Initialize and reset hidden state before analysis
         if (circuit.checkFlags(Circuit::Flags::HiddenState) && !circuit.init(true)) {

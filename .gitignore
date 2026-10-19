@@ -11,6 +11,7 @@ docs/internals/
 docs/noise/
 build
 .cache
+.claude
 *.raw
 runme.py
 *.origin

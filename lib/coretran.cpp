@@ -877,8 +877,10 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     // via old solution when topologies match or nodesets (temporary forces) when topologies 
     // do not match. 
     tk = 0.0; 
-    nrSolver.evalSetup().time = tk; 
-    nPoints = 0; 
+    nrSolver.evalSetup().time = tk;
+    // Initial step gating
+    nrSolver.evalSetup().initialStep = commons.isInitialStep && tk==0.0;
+    nPoints = 0;
     if (params.icmode==icmodeOp) {
         if (debug>0) {
             Simulator::dbg() << "Solving initial conditions with OP analysis.\n";
@@ -1014,8 +1016,10 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         .staticAnalysis = false, 
         .dcAnalysis = false, 
         .tranAnalysis = true, 
-        .nodesetEnabled = false, 
-        .icEnabled = false, 
+        .nodesetEnabled = false,
+        .icEnabled = false,
+        // Initial step gating (t=0)
+        .initialStep = commons.isInitialStep,
 
         // Resistive Jacobian/residual for PAC and friends; noise only if requested
         .evaluateResistiveJacobian = true, 
@@ -1233,6 +1237,8 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     while (true) {
         // NR will be applied at tSolve
         nrSolver.evalSetup().time = tSolve;
+        // Initial step gating
+        nrSolver.evalSetup().initialStep = commons.isInitialStep && tSolve==0.0;
 
         if (debug>1) {
             ss.str(""); ss << tSolve;

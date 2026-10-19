@@ -156,7 +156,7 @@ public:
     void enableNodesets(bool enable) { nodesetsMasterSwitch = enable; };
 
     // Call accept() on devices after convergence
-    // Only standalone OP enables it, analyses using an OP core (e.g. tran) accept their solutions themselves
+    // Enabled by default, disabled by wrapper cores that accept solutions themselves (e.g. tran)
     void enableAccept(bool enable) { acceptSwitch = enable; };
 
     void dump(std::ostream& os) const;
@@ -194,7 +194,7 @@ private:
     OperatingPointParameters& params;
 
     bool nodesetsMasterSwitch;
-    bool acceptSwitch {false};
+    bool acceptSwitch {true};
 };
 
 }
