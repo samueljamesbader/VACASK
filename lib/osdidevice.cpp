@@ -511,6 +511,9 @@ bool OsdiDevice::evalAndLoad(Circuit& circuit, CommonData& commons, EvalSetup* e
         if (evalSetup->initialStep) {
             simInfo.flags |= INITIAL_STEP;
         }
+        if (evalSetup->finalStep) {
+            simInfo.flags |= FINAL_STEP;
+        }
     }
 
     // Instance data is too large to stay cached, so prefetch the next instance in

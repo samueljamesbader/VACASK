@@ -641,6 +641,16 @@ CoreCoroutine NoiseCore::coroutine(bool continuePrevious, ErrorConsumer& errors)
     // OP analysis will still work fine, even in sweep.
     // We only changed the bindings of the reactive Jacobian entries.
 
+    // Invoke the final step via opCore
+    if (finished && finalStep &&
+        circuit.checkFlags(Circuit::Flags::GatedGlobalEvents) && circuit.checkFlags(Circuit::Flags::FinalStep)
+    ) {
+        auto [ok, aborted] = opCore_.finalEvaluation(errors);
+        if (!ok || aborted) {
+            co_yield CoreState::Aborted;
+        }
+    }
+
     if (finished) {
         co_yield CoreState::Finished;
     } else {

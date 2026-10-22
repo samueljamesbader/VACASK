@@ -270,17 +270,6 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
                 co_yield AnalysisState::Aborted;
             }
 
-            // Set initial/final step flags
-            commons.isInitialStep = false;
-            commons.isFinalStep = false;
-            if (firstPoint) {
-                commons.isInitialStep = true;
-                firstPoint = false;
-            }
-            if (sweeper.lastPoint()) {
-                commons.isFinalStep = true;
-            }
-
             // Need to re-bind sweeper if hierarchy changed
             if (hierarchyChanged) {
                 if (!sweeper.bind(circuit, simOptions, statusWrapper)) {
@@ -367,6 +356,10 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
                 }
                 outputInitialized = true;
             }
+
+            // Set initial/final step gating
+            initialFinalGate(firstPoint, sweeper.lastPoint());
+            firstPoint = false;
 
             // Restore analysis state of the sweep whose index increased 
             // during the last call to advance()
@@ -489,10 +482,6 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
             co_yield AnalysisState::Aborted;
         }
 
-        // Single step is both initial and final
-        commons.isInitialStep = true;
-        commons.isFinalStep = true;
-
         // Initialize and reset hidden state before analysis
         if (circuit.checkFlags(Circuit::Flags::HiddenState) && !circuit.init(true)) {
             s.set(Status::Analysis, "Hidden state initialization failed.");
@@ -559,6 +548,9 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
         if (outputInitialized && preAnalysisOk) {
             // Clear core errors before run
             coreErrors.clear();
+
+            // Single step is both initial and final
+            initialFinalGate(true, true);
             
             // Create coroutine, continue mode off
             auto cc = coreCoroutine(false, coreErrors);

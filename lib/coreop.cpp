@@ -414,7 +414,7 @@ bool OperatingPointCore::evaluate(bool atNodeset, ErrorConsumer& errors) {
     nrSolver.evalSetup().time = 0.0;
 
     // Initial step gating
-    nrSolver.evalSetup().initialStep = commons.isInitialStep;
+    nrSolver.evalSetup().initialStep = initialStep;
 
     // Make sure repositories are large enough
     auto n = circuit.unknownCount();
@@ -461,6 +461,27 @@ bool OperatingPointCore::evaluate(bool atNodeset, ErrorConsumer& errors) {
         }
     }
     return true;
+}
+
+std::tuple<bool, bool> OperatingPointCore::finalEvaluation(ErrorConsumer& errors) {
+    // Copy of solver's evaluator setup, evaluate only (no Jacobian, no RHS, nothing loaded)
+    auto es = nrSolver.evalSetup();
+    es.time = 0.0;
+    es.initialStep = false;
+    es.finalStep = true;
+    es.nodesetEnabled = false;
+    es.enableLimiting = false;
+    es.initializeLimiting = false;
+    es.allowBypass = false;
+    es.forceBypass = false;
+    es.requestHighPrecision = true;
+    es.evaluateResistiveJacobian = false;
+    es.evaluateLinearizedResistiveRhsResidual = false;
+    if (!circuit.evalAndLoad(commons, &es, nullptr, nullptr, errors)) {
+        errors.push(OpFinalEvaluationFailed{});
+        return std::make_tuple(false, false);
+    }
+    return std::make_tuple(true, es.data.requests.abort);
 }
 
 Int OperatingPointCore::iterations() const {
@@ -518,8 +539,8 @@ CoreCoroutine OperatingPointCore::coroutine(bool continuePrevious, ErrorConsumer
     // Set time to 0
     nrSolver.evalSetup().time = 0.0;
 
-    // Initial step gating
-    nrSolver.evalSetup().initialStep = commons.isInitialStep;
+    // Initial step gating based on what is stored in core's flags
+    nrSolver.evalSetup().initialStep = initialStep;
 
     // Make sure repositories are large enough
     auto n = circuit.unknownCount();
@@ -610,8 +631,17 @@ CoreCoroutine OperatingPointCore::coroutine(bool continuePrevious, ErrorConsumer
             // No algorithm tried
             errors.push(OpNoAlgorithm{});
         } else if (converged_) {
+            // If we have gated global events and final step in at least one instance, do one final evaluation
+            if (finalStep &&
+                circuit.checkFlags(Circuit::Flags::GatedGlobalEvents) && circuit.checkFlags(Circuit::Flags::FinalStep)
+            ) {
+                auto [ok, aborted] = finalEvaluation(errors);
+                if (!ok || aborted) {
+                    converged_ = false;
+                }
+            }
             // Tried and converged, accept solution in devices
-            if (acceptSwitch && !circuit.accept()) {
+            if (converged_ && acceptSwitch && !circuit.accept()) {
                 converged_ = false;
             }
             // Write results

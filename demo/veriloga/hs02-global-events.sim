@@ -1,0 +1,85 @@
+Initial and final step in op, dc sweep, tran, tran sweep, ac, and ac sweep
+
+// The marker module is a resistor that prints a message in its
+// @(initial_step) and @(final_step) blocks. OpenVAF gates these
+// blocks with the INITIAL_STEP/FINAL_STEP evaluation flags only
+// when the -s option is given. It is passed to the compiler via
+// the cmdline parameter of the load directive. Without -s the
+// blocks run in every evaluation.
+//
+// The simulator sets the initial step flag
+// - in op analysis without a sweep,
+// - at the first point of a sweep only,
+// - in tran analysis only at t=0 (initial OP and t=0 evaluation),
+// - in ac analysis only in the OP (also at every sweep point).
+//
+// The block runs in every evaluation while the flag is set, so the
+// message can appear more than once per initial step (e.g. once per
+// NR iteration of the OP). The NR iteration count is obtained with
+// $simparam("iteration").
+//
+// The final step is a single extra evaluation at the converged
+// OP solution. The simulator performs it
+// - in op analysis without a sweep (before the solution is accepted),
+// - at the last point of an op sweep only,
+// - in small signal analyses (ac, acxf, acsp, acstb, noise, dcxf,
+//   dcinc) after the small signal solution (also at every sweep point).
+// - in tran analysis at the last accepted timepoint (also at every
+//   sweep point).
+
+ground 0
+
+load "marker.va" cmdline=["-s"]
+
+model vsrc vsource
+model marker marker
+
+vin (in 0) vsrc dc=1 mag=1
+x1 (in 0) marker r=1k
+
+control
+  print ("--- op ---")
+  analysis op1 op
+
+  print ("--- dc sweep ---")
+  sweep r instance="x1" parameter="r" from=1k to=3k mode="lin" points=2
+    analysis dc1 op
+
+  print ("--- tran ---")
+  analysis tran1 tran stop=1m step=100u
+
+  print ("--- tran sweep ---")
+  sweep r instance="x1" parameter="r" from=1k to=3k mode="lin" points=2
+    analysis tran2 tran stop=1m step=100u
+
+  // Print swept frequencies
+  options smsig_debug=1
+
+  print ("--- ac ---")
+  analysis ac1 ac from=1k to=100k mode="dec" points=2
+
+  print ("--- ac sweep ---")
+  sweep r instance="x1" parameter="r" from=1k to=3k mode="lin" points=2
+    analysis ac2 ac from=1k to=100k mode="dec" points=2
+endc
+
+embed "marker.va" <<<FILE
+`include "disciplines.vams"
+
+module marker(p, n);
+    inout p, n;
+    electrical p, n;
+
+    (*type="instance"*) parameter real r = 1k from (0:inf);
+
+    analog begin
+        @(initial_step) begin
+            $strobe("initial step: r=%g, t=%g, iteration=%g, V=%g", r, $abstime, $simparam("iteration", -1), V(p, n));
+        end
+        @(final_step) begin
+            $strobe("final step: r=%g, t=%g, iteration=%g, V=%g", r, $abstime, $simparam("iteration", -1), V(p, n));
+        end
+        I(p, n) <+ V(p, n)/r;
+    end
+endmodule
+>>>FILE

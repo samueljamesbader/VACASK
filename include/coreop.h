@@ -87,6 +87,8 @@ END_ERRORCLASS(OpNodesetIncomplete);
 
 SIMPLE_ERRORCLASS(OpEvaluationFailed, "Evaluation at given nodeset failed.");
 
+SIMPLE_ERRORCLASS(OpFinalEvaluationFailed, "Final step evaluation failed.");
+
 SIMPLE_ERRORCLASS(OpNodesetPreprocessFailed, "Failed to preprocess nodesets.");
 
 // Wraps the Status message from Circuit::createJacobianEntry() when adding the
@@ -128,6 +130,7 @@ public:
     bool rebuild(ErrorConsumer& errors);
     bool initializeOutputs(const std::string& name, ErrorConsumer& errors);
     bool run(bool continuePrevious, ErrorConsumer& errors);
+    // initialFinalGate() is inherited from AnalysisCore. Does not override externally imposed decision. 
     CoreCoroutine coroutine(bool continuePrevious, ErrorConsumer& errors);
     bool finalizeOutputs(ErrorConsumer& errors);
     bool deleteOutputs(Id name, ErrorConsumer& errors);
@@ -140,6 +143,10 @@ public:
     // Evaluate at current solution, or at the stored solution given by nodeset if atNodeset is true
     // Does not factor the Jacobian, called after rebuild()
     bool evaluate(bool atNodeset, ErrorConsumer& errors);
+
+    // One evaluation at the current solution with final step enabled and initial step disabled
+    // Returns (ok, aborted)
+    std::tuple<bool, bool> finalEvaluation(ErrorConsumer& errors);
 
     Int iterations() const override;
     Int iterationLimit(bool continuePrevious) const override;

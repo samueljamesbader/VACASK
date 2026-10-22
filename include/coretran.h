@@ -88,6 +88,8 @@ SIMPLE_ERRORCLASS(TranNrRebuildFailed, "Failed to rebuild internal structures of
 
 SIMPLE_ERRORCLASS(TranEvalAndLoadFailed, "Initial state evaluation failed.");
 
+SIMPLE_ERRORCLASS(TranFinalEvaluationFailed, "Final step evaluation failed.");
+
 SIMPLE_ERRORCLASS(TranOperatingPointFailed, "Operating point analysis failed.");
 
 SIMPLE_ERRORCLASS(TranTstopNegative, "Transient stop time must not be negative.");
@@ -172,6 +174,10 @@ public:
     bool run(bool continuePrevious, ErrorConsumer& errors);
     bool finalizeOutputs(ErrorConsumer& errors);
     bool deleteOutputs(Id name, ErrorConsumer& errors);
+
+    // One evaluation at the last accepted solution with final step enabled and initial step disabled
+    // Returns (ok, aborted)
+    std::tuple<bool, bool> finalEvaluation(ErrorConsumer& errors);
 
     void dump(std::ostream& os) const;
 

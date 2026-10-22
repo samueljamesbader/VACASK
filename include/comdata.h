@@ -33,11 +33,6 @@ typedef struct CommonData {
     String analysis_name;
     String analysis_type;
 
-    // Initial and final step gating
-    // We need it here because this is decided at sweep level
-    bool isInitialStep;
-    bool isFinalStep;
-    
     // Bypass control
     bool allowContinueStateBypass;
     bool requestForcedBypass;

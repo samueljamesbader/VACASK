@@ -4,7 +4,7 @@
 namespace NAMESPACE {
 
 AnalysisCore::AnalysisCore(OutputDescriptorResolver& parentResolver, Circuit& circuit, CommonData& commons) 
-    : parentResolver(parentResolver), circuit(circuit), commons(commons), savesCount(0) {
+    : parentResolver(parentResolver), circuit(circuit), commons(commons), savesCount(0), initialStep(false), finalStep(false) {
 }
 
 size_t AnalysisCore::stateStorageSize() const { 

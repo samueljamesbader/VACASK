@@ -46,6 +46,17 @@ protected:
     bool rebuildCores(ErrorConsumer& errors) override;
     bool initializeOutputs(ErrorConsumer& errors) override;
     AnalysisCore& analysisCore() override { return tranCore; };
+
+    // initial/final step gate
+    void initialFinalGate(bool initialEnabled, bool finalEnabled) override { 
+        // opCore performs initial step for every tran run when
+        // it is invoked at beginning of analysis (icmode=op)
+        opCore.initialFinalGate(true, false); 
+        // tranCore performs initial step for runs with icmode=uic)
+        // always performs final step
+        tranCore.initialFinalGate(true, true); 
+    };
+
     CoreCoroutine coreCoroutine(bool continuePrevious, ErrorConsumer& errors) override {
         return std::move(tranCore.coroutine(continuePrevious, errors));
     };

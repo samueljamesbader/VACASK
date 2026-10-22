@@ -216,9 +216,12 @@ protected:
     // Initialize core output (once per sweep run)
     virtual bool initializeOutputs(ErrorConsumer& errors) = 0;
 
-    // Call Sweeper::restoreState() after initializeOutputs() if a sweep wraparound happened
+    // Enable/disable initial/final step, does nothing by default
+    virtual void initialFinalGate(bool initialEnabled, bool finalEnabled) {};
     
-    // Create coroutine
+    // Call Sweeper::restoreState() after initializeOutputs() if a sweep wraparound happened
+
+    // Create main core's coroutine
     virtual CoreCoroutine coreCoroutine(bool continuePrevious, ErrorConsumer& errors) = 0;
 
     // Call Sweeper::advance() after core coroutine finishes

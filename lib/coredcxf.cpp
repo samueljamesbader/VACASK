@@ -315,7 +315,17 @@ CoreCoroutine DCXFCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             co_yield CoreState::Aborted;
         }
     }
-    
+
+    // Invoke the final step via opCore
+    if (!error && finalStep &&
+        circuit.checkFlags(Circuit::Flags::GatedGlobalEvents) && circuit.checkFlags(Circuit::Flags::FinalStep)
+    ) {
+        auto [ok, aborted] = opCore_.finalEvaluation(errors);
+        if (!ok || aborted) {
+            co_yield CoreState::Aborted;
+        }
+    }
+
     setProgress(1);
 
     if (error) {

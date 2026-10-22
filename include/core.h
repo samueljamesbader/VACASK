@@ -191,6 +191,9 @@ public:
     // Called before core is run (and once per sweep) to initalize output files
     bool initializeOutputs(const std::string& name, ErrorConsumer& errors) { return true; };
 
+    // Enable/disable initial/final step
+    void initialFinalGate(bool initialEnabled, bool finalEnabled) { initialStep = initialEnabled; finalStep = finalEnabled; };
+
     // Runs the core
     bool run(bool continuePrevious) { return true; };
 
@@ -273,6 +276,8 @@ protected:
     size_t savesCount; 
 
     std::vector<CoreStateStorage> coreStates;
+    bool initialStep;
+    bool finalStep;
 };
 
 }

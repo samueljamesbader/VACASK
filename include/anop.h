@@ -52,6 +52,7 @@ protected:
     bool rebuildCores(ErrorConsumer& errors) override;
     bool initializeOutputs(ErrorConsumer& errors) override;
     AnalysisCore& analysisCore() override { return core; };
+    void initialFinalGate(bool initialEnabled, bool finalEnabled) override { core.initialFinalGate(initialEnabled, finalEnabled); };
     CoreCoroutine coreCoroutine(bool continuePrevious, ErrorConsumer& errors) override {
         return std::move(core.coroutine(continuePrevious, errors));
     };

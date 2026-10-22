@@ -645,6 +645,17 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
 
     auto n = circuit.unknownCount();
 
+    // Final step evaluation before finishing, if enabled and any instance needs it
+    auto finalStepOk = [&]() {
+        if (!finalStep ||
+            !circuit.checkFlags(Circuit::Flags::GatedGlobalEvents) || !circuit.checkFlags(Circuit::Flags::FinalStep)
+        ) {
+            return true;
+        }
+        auto [ok, aborted] = finalEvaluation(errors);
+        return ok && !aborted;
+    };
+
     Int maxOrder;
     Int order;
 
@@ -878,8 +889,8 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     // do not match. 
     tk = 0.0; 
     nrSolver.evalSetup().time = tk;
-    // Initial step gating
-    nrSolver.evalSetup().initialStep = commons.isInitialStep && tk==0.0;
+    // Initial step gating. Transient solver runs for t>0, so it never invokes initial step
+    nrSolver.evalSetup().initialStep = false;
     nPoints = 0;
     if (params.icmode==icmodeOp) {
         if (debug>0) {
@@ -1019,7 +1030,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         .nodesetEnabled = false,
         .icEnabled = false,
         // Initial step gating (t=0)
-        .initialStep = commons.isInitialStep,
+        .initialStep = initialStep,
 
         // Resistive Jacobian/residual for PAC and friends; noise only if requested
         .evaluateResistiveJacobian = true, 
@@ -1092,6 +1103,9 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     finishFlag |= esInit.data.requests.finish;
     stopFlag |= esInit.data.requests.stop;
     if (finishFlag) {
+        if (!finalStepOk()) {
+            co_yield CoreState::Aborted;
+        }
         co_yield CoreState::Finished;
     } else if (stopFlag) {
         co_yield CoreState::Stopped;
@@ -1101,6 +1115,9 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     if (params.stop<=0) {
         if (debug) {
             Simulator::dbg() << "Transient analysis finished.\n";
+        }
+        if (!finalStepOk()) {
+            co_yield CoreState::Aborted;
         }
         co_yield CoreState::Finished;
     }
@@ -1237,9 +1254,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     while (true) {
         // NR will be applied at tSolve
         nrSolver.evalSetup().time = tSolve;
-        // Initial step gating
-        nrSolver.evalSetup().initialStep = commons.isInitialStep && tSolve==0.0;
-
+        
         if (debug>1) {
             ss.str(""); ss << tSolve;
             Simulator::dbg() << "  Solving at t="+ss.str();
@@ -1942,6 +1957,9 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
                     Simulator::dbg() << "Finishing analysis on request.\n";
                 }
                 finished = true;
+                if (!finalStepOk()) {
+                    co_yield CoreState::Aborted;
+                }
                 co_yield CoreState::Finished;
             } else if (nrSolver.evalSetup().data.requests.stop) {
                 if (debug) {
@@ -1998,8 +2016,43 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             Simulator::dbg() << "Transient analysis finished.\n";
         }
     }
-    
+
+    if (!finalStepOk()) {
+        co_yield CoreState::Aborted;
+    }
     co_yield CoreState::Finished;
+}
+
+std::tuple<bool, bool> TranCore::finalEvaluation(ErrorConsumer& errors) {
+    // Copy of solver's evaluator setup, evaluate only (no Jacobian, no RHS, nothing loaded,
+    // no state stored, no integration)
+    auto es = nrSolver.evalSetup();
+    es.time = tk;
+    es.initialStep = false;
+    es.finalStep = true;
+    es.nodesetEnabled = false;
+    es.icEnabled = false;
+    es.enableLimiting = false;
+    es.initializeLimiting = false;
+    es.allowBypass = false;
+    es.forceBypass = false;
+    es.requestHighPrecision = true;
+    es.evaluateResistiveJacobian = false;
+    es.evaluateReactiveJacobian = false;
+    es.evaluateLinearizedResistiveRhsResidual = false;
+    es.evaluateLinearizedReactiveRhsResidual = false;
+    es.evaluateNoise = false;
+    es.storeReactiveState = false;
+    es.integCoeffs = nullptr;
+    es.computeBoundStep = false;
+    es.computeNextBreakpoint = false;
+    es.computeMaxFreq = false;
+    es.checkReactiveConvergece = false;
+    if (!circuit.evalAndLoad(commons, &es, nullptr, nullptr, errors)) {
+        errors.push(TranFinalEvaluationFailed{});
+        return std::make_tuple(false, false);
+    }
+    return std::make_tuple(true, es.data.requests.abort);
 }
 
 bool TranCore::run(bool continuePrevious, ErrorConsumer& errors) {

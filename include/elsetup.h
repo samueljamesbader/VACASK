@@ -152,6 +152,7 @@ typedef struct EvalSetup {
     bool nodesetEnabled {};
     bool icEnabled {};
     bool initialStep {};
+    bool finalStep {};
 
     // Limiting control
     bool enableLimiting {}; 

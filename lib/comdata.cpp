@@ -29,10 +29,6 @@ void CommonData::reset() {
     iteration = 0;
     requestForcedBypass = false;      // Request forced bypass in next NR iteration for all bypassable devices
                                       // regardless of their converged state.
-
-    // Set by analysis wrapper at sweep level
-    isInitialStep = false;
-    isFinalStep = false;
 }
 
 void CommonData::fromOptions(const SimulatorOptions& options) {
