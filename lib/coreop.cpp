@@ -319,7 +319,7 @@ bool OperatingPointCore::rebuild(ErrorConsumer& errors) {
     return true;
 }
 
-std::tuple<bool, bool> OperatingPointCore::runSolver(bool continuePrevious, ErrorConsumer& errors) {
+std::tuple<bool, bool, bool, bool> OperatingPointCore::runSolver(bool continuePrevious, ErrorConsumer& errors) {
     // Each solver run starts with an empty error stack
     errors.clear();
 
@@ -366,7 +366,7 @@ std::tuple<bool, bool> OperatingPointCore::runSolver(bool continuePrevious, Erro
             if (!nrSolver.setForces(0, continueState->solution, strictforce, errors)) {
                 if (strictforce) {
                     // Failed, strictforce set
-                    return std::make_tuple(false, false);
+                    return std::make_tuple(false, false, false, false);
                 }
             }
             nrSolver.enableForces(0, true);
@@ -405,7 +405,9 @@ std::tuple<bool, bool> OperatingPointCore::runSolver(bool continuePrevious, Erro
 
     auto converged = nrSolver.run(runInContinueMode, errors);
     auto abort = nrSolver.checkFlags(OpNRSolver::Flags::Abort);
-    return std::make_tuple(converged, abort);
+    auto finish = nrSolver.checkFlags(OpNRSolver::Flags::Finish);
+    auto stop = nrSolver.checkFlags(OpNRSolver::Flags::Stop);
+    return std::make_tuple(converged, abort, finish, stop);
 }
 
 // Called after rebuild()
@@ -518,7 +520,6 @@ Int OperatingPointCore::iterationLimit(bool continuePrevious) const {
 // TODO: verify reactive residual and limiting
 
 // Abort is handled and reported here
-// Finish and Stop are ignored in OP analysis as there is nothing to interrupt
 // Error messages accumulate across
 //   - initial operating point
 //   - dynamic gmin stepping
@@ -527,6 +528,8 @@ Int OperatingPointCore::iterationLimit(bool continuePrevious) const {
 //   - source stepping
 //   - spice3 source stepping
 // Each message starts with a nrSolver error message
+// Stop waits until homotopy is done, then yields stop. 
+// Finish waits until homotopy is done, does one final evaluation, then yields finish. 
 CoreCoroutine OperatingPointCore::coroutine(bool continuePrevious, ErrorConsumer& errors) {
     initProgress(1, 0);
 
@@ -551,7 +554,7 @@ CoreCoroutine OperatingPointCore::coroutine(bool continuePrevious, ErrorConsumer
     auto skipinitial = options.op_skipinitial;
     if (!skipinitial) {    
         tried = true;
-        std::tie(converged_, leave) = runSolver(continuePrevious, errors);
+        std::tie(converged_, leave, std::ignore, std::ignore) = runSolver(continuePrevious, errors);
         if (!converged_) {
             errors.push(OpInitialFailed{});
         }

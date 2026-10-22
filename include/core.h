@@ -222,9 +222,9 @@ public:
     CoreStateStorage& coreState(size_t ndx, bool storeDetails=true) { return coreStates.at(ndx); };
 
     // Homotopy interface
-    // Return value: coverged, abort
+    // Return value: coverged, abort, finish, stop
     // Override in derived classes if needed
-    virtual std::tuple<bool, bool> runSolver(bool continuePrevious, ErrorConsumer& errors) { return std::make_tuple(true, false); };
+    virtual std::tuple<bool, bool, bool, bool> runSolver(bool continuePrevious, ErrorConsumer& errors) { return std::make_tuple(true, false, false, false); };
     // Return the number of solver iterations in last solver run
     // Override in derived classes if needed
     virtual Int iterations() const { return 0; };

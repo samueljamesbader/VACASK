@@ -138,7 +138,7 @@ public:
     bool storeState(size_t ndx, bool storeDetails=true) override;
     bool restoreState(size_t ndx) override;
 
-    std::tuple<bool, bool> runSolver(bool continuePrevious, ErrorConsumer& errors) override;
+    std::tuple<bool, bool, bool, bool> runSolver(bool continuePrevious, ErrorConsumer& errors) override;
 
     // Evaluate at current solution, or at the stored solution given by nodeset if atNodeset is true
     // Does not factor the Jacobian, called after rebuild()

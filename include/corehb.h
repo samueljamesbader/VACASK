@@ -166,7 +166,7 @@ public:
     bool storeState(size_t ndx, bool storeDetails=true) override;
     bool restoreState(size_t ndx) override;
 
-    std::tuple<bool, bool> runSolver(bool continuePrevious, ErrorConsumer& errors) override;
+    std::tuple<bool, bool, bool, bool> runSolver(bool continuePrevious, ErrorConsumer& errors) override;
     Int iterations() const override;
     Int iterationLimit(bool continuePrevious) const override;
 

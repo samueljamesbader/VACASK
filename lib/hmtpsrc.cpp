@@ -61,7 +61,7 @@ std::tuple<bool, bool> SourceStepping::run(ErrorConsumer& errors) {
     itCount=0;
     
     // Try solving without gmin stepping at source scale factor = 0.0
-    std::tie(converged, leave) = core.runSolver(continuation, errors);
+    std::tie(converged, leave, std::ignore, std::ignore) = core.runSolver(continuation, errors);
     if (debug>0) {
         Simulator::dbg() << formatProgress() << ", initial solve " 
             << (converged ? "converged in " : "failed to converge in ")
@@ -108,7 +108,7 @@ std::tuple<bool, bool> SourceStepping::run(ErrorConsumer& errors) {
             // If previous runSolver() converged we can force bypass in first iteration
             // If not, we do not force it. 
             core.commonData().requestForcedBypass = converged && options.nr_contbypass;
-            std::tie(converged, leave) = core.runSolver(continuation, errors);
+            std::tie(converged, leave, std::ignore, std::ignore) = core.runSolver(continuation, errors);
             itCount++;
             if (debug>0) {
                 Simulator::dbg() << formatProgress() << ", step " << itCount << " " 
@@ -226,7 +226,7 @@ std::tuple<bool, bool> Spice3SourceStepping::run(ErrorConsumer& errors) {
         // If previous runSolver() converged we can force bypass in first iteration
         // If not, we do not force it. 
         core.commonData().requestForcedBypass = converged && options.nr_contbypass;
-        std::tie(converged, leave) = core.runSolver(continuation, errors);
+        std::tie(converged, leave, std::ignore, std::ignore) = core.runSolver(continuation, errors);
         itCount++;
         if (debug>0) {
             Simulator::dbg() << formatProgress() << ", step " << itCount << " " 

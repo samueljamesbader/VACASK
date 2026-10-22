@@ -743,7 +743,7 @@ bool HBCore::rebuild(ErrorConsumer& errors) {
     return true;
 }
 
-std::tuple<bool, bool> HBCore::runSolver(bool continuePrevious, ErrorConsumer& errors) {
+std::tuple<bool, bool, bool, bool> HBCore::runSolver(bool continuePrevious, ErrorConsumer& errors) {
     // Each solver run starts with an empty error stack
     errors.clear();
 
@@ -844,8 +844,10 @@ std::tuple<bool, bool> HBCore::runSolver(bool continuePrevious, ErrorConsumer& e
 
     auto converged = nrSolver.run(runInContinueMode, errors);
     auto abort = nrSolver.checkFlags(HBNRSolver::Flags::Abort);
+    auto finish = nrSolver.checkFlags(HBNRSolver::Flags::Finish);
+    auto stop = nrSolver.checkFlags(HBNRSolver::Flags::Stop);
 
-    return std::make_tuple(converged, abort);
+    return std::make_tuple(converged, abort, finish, stop);
 }
 
 Int HBCore::iterations() const {
@@ -884,7 +886,7 @@ CoreCoroutine HBCore::coroutine(bool continuePrevious, ErrorConsumer& errors) {
     auto skipinitial = options.hb_skipinitial;
     if (!skipinitial) {
         tried = true;
-        std::tie(converged_, leave) = runSolver(continuePrevious, errors);
+        std::tie(converged_, leave, std::ignore, std::ignore) = runSolver(continuePrevious, errors);
         if (!converged_) {
             errors.push(HbInitialFailed{});
         }

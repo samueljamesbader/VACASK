@@ -66,7 +66,7 @@ std::tuple<bool, bool> GminStepping::run(ErrorConsumer& errors) {
         // If previous runSolver() converged we can force bypass in first iteration
         // If not, we do not force it. 
         core.commonData().requestForcedBypass = converged && options.nr_contbypass;
-        std::tie(converged, leave) = core.runSolver(continuation, errors);
+        std::tie(converged, leave, std::ignore, std::ignore) = core.runSolver(continuation, errors);
         itCount++;
         if (debug>0) {
             Simulator::dbg() << formatProgress() << ", step " << itCount << " " 
@@ -162,7 +162,7 @@ std::tuple<bool, bool> GminStepping::run(ErrorConsumer& errors) {
             core.commonData().requestForcedBypass = true;
 
             // Try with original gmin, but this time with continuation
-            std::tie(converged, leave) = core.runSolver(continuation, errors);
+            std::tie(converged, leave, std::ignore, std::ignore) = core.runSolver(continuation, errors);
             itCount++;
             if (debug>0) {
                 Simulator::dbg() << formatProgress() << ", final step " 
@@ -244,7 +244,7 @@ std::tuple<bool, bool> Spice3GminStepping::run(ErrorConsumer& errors) {
         // If previous runSolver() converged we can force bypass in first iteration
         // If not, we do not force it. 
         core.commonData().requestForcedBypass = converged && options.nr_contbypass;
-        std::tie(converged, leave) = core.runSolver(continuation, errors);
+        std::tie(converged, leave, std::ignore, std::ignore) = core.runSolver(continuation, errors);
         itCount++;
         if (debug>0) {
             Simulator::dbg() << formatProgress() << ", step " << itCount << " " 
@@ -270,7 +270,7 @@ std::tuple<bool, bool> Spice3GminStepping::run(ErrorConsumer& errors) {
             core.commonData().requestForcedBypass = true;
 
             // Try with original gmin, but this time with continuation
-            std::tie(converged, leave) = core.runSolver(continuation, errors);
+            std::tie(converged, leave, std::ignore, std::ignore) = core.runSolver(continuation, errors);
             itCount++;
             if (debug>0) {
                 Simulator::dbg() << formatProgress() << ", final step  " 
