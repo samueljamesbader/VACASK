@@ -705,9 +705,7 @@ CoreCoroutine HBACCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     // OP analysis will still work fine, even in sweep.
     // We only changed the bindings of the reactive Jacobian entries.
 
-    if (finished) {
-        co_yield CoreState::Finished;
-    } else {
+    if (!finished) {
         errors.push(HbAcSweepAborted{frequency});
         co_yield CoreState::Aborted;
     }
@@ -721,6 +719,7 @@ bool HBACCore::run(bool continuePrevious, ErrorConsumer& errors) {
             ok = false;
             break;
         };
+        // Core never yields Finished
     }
     return ok;
 }

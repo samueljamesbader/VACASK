@@ -411,7 +411,7 @@ std::tuple<bool, bool, bool, bool> OperatingPointCore::runSolver(bool continuePr
 }
 
 // Called after rebuild()
-bool OperatingPointCore::evaluate(bool atNodeset, ErrorConsumer& errors) {
+std::tuple<bool, bool, bool> OperatingPointCore::evaluate(bool atNodeset, ErrorConsumer& errors) {
     // Set time to 0
     nrSolver.evalSetup().time = 0.0;
 
@@ -429,7 +429,7 @@ bool OperatingPointCore::evaluate(bool atNodeset, ErrorConsumer& errors) {
         auto& values = nrSolver.forces(1).unknownValue_;
         if (values.size()!=n+1) {
             errors.push(OpNodesetNotFound{});
-            return false;
+            return std::make_tuple(false, false, false);
         }
         // Unknowns missing from the stored solution are an error with strictforce, otherwise a warning
         auto& forced = nrSolver.forces(1).unknownForced_;
@@ -438,7 +438,7 @@ bool OperatingPointCore::evaluate(bool atNodeset, ErrorConsumer& errors) {
                 OpNodesetIncomplete err{circuit.reprNode(u)->name()};
                 if (circuit.simulatorOptions().core().strictforce) {
                     errors.push(std::move(err));
-                    return false;
+                    return std::make_tuple(false, false, false);
                 }
                 Simulator::wrn() << "Warning, " << err.format() << "\n";
                 break;
@@ -453,16 +453,28 @@ bool OperatingPointCore::evaluate(bool atNodeset, ErrorConsumer& errors) {
 
     if (!nrSolver.evaluate(errors)) {
         errors.push(OpEvaluationFailed{});
-        return false;
+        return std::make_tuple(
+            false, 
+            nrSolver.checkFlags(NRSolverFlags::Finish), 
+            nrSolver.checkFlags(NRSolverFlags::Stop)
+        );
     }
 
     // Write results at the evaluation point
     if (outfile && params.write) {
         if (!outfile->addPoint(errors)) {
-            return false;
+            return std::make_tuple(
+                false, 
+                nrSolver.checkFlags(NRSolverFlags::Finish), 
+                nrSolver.checkFlags(NRSolverFlags::Stop)
+            );
         }
     }
-    return true;
+    return std::make_tuple(
+        true, 
+        nrSolver.checkFlags(NRSolverFlags::Finish), 
+        nrSolver.checkFlags(NRSolverFlags::Stop)
+    );
 }
 
 std::tuple<bool, bool> OperatingPointCore::finalEvaluation(ErrorConsumer& errors) {
@@ -538,6 +550,8 @@ CoreCoroutine OperatingPointCore::coroutine(bool continuePrevious, ErrorConsumer
     auto debug = options.op_debug;
     bool leave = false;
     bool tried = false;
+    bool finish_ = false;
+    bool stop_ = false;
 
     // Set time to 0
     nrSolver.evalSetup().time = 0.0;
@@ -554,7 +568,10 @@ CoreCoroutine OperatingPointCore::coroutine(bool continuePrevious, ErrorConsumer
     auto skipinitial = options.op_skipinitial;
     if (!skipinitial) {    
         tried = true;
-        std::tie(converged_, leave, std::ignore, std::ignore) = runSolver(continuePrevious, errors);
+        bool finish, stop;
+        std::tie(converged_, leave, finish, stop) = runSolver(continuePrevious, errors);
+        finish_ |= finish;
+        stop_ |= stop;
         if (!converged_) {
             errors.push(OpInitialFailed{});
         }
@@ -609,7 +626,10 @@ CoreCoroutine OperatingPointCore::coroutine(bool continuePrevious, ErrorConsumer
             }
             // Run
             tried = true;
-            std::tie(converged_, leave) = homotopy->run(errors);
+            bool finish, stop;
+            std::tie(converged_, leave, finish, stop) = homotopy->run(errors);
+            finish_ |= finish;
+            stop_ |= stop;
             homotopySteps += homotopy->stepCount();
             if (debug>0) {
                 if (converged_) {
@@ -635,7 +655,10 @@ CoreCoroutine OperatingPointCore::coroutine(bool continuePrevious, ErrorConsumer
             errors.push(OpNoAlgorithm{});
         } else if (converged_) {
             // If we have gated global events and final step in at least one instance, do one final evaluation
-            if (finalStep &&
+            if ((
+                    finalStepGate==FinalStepGate::Yes ||
+                    (finalStepGate==FinalStepGate::OnFinish && finish_)
+                ) &&
                 circuit.checkFlags(Circuit::Flags::GatedGlobalEvents) && circuit.checkFlags(Circuit::Flags::FinalStep)
             ) {
                 auto [ok, aborted] = finalEvaluation(errors);
@@ -662,24 +685,34 @@ CoreCoroutine OperatingPointCore::coroutine(bool continuePrevious, ErrorConsumer
 
     setProgress(1);
 
-    // OP analysis can only Abort or Finish
     if (converged_) {
-        co_yield CoreState::Finished;
+        if (finish_) {
+            co_yield CoreState::Finished;
+        } else if (stop_) {
+            co_yield CoreState::Stopped;
+        }
     } else {
         co_yield CoreState::Aborted;
     }
 }
 
-bool OperatingPointCore::run(bool continuePrevious, ErrorConsumer& errors) {
+std::tuple<bool, bool, bool> OperatingPointCore::run(bool continuePrevious, ErrorConsumer& errors) {
     auto c = coroutine(continuePrevious, errors);
     bool ok = true;
+    bool finished = false;
+    bool stopped = false;
     while (!c.done()) {
-        if (c.resume()==CoreState::Aborted) {
+        auto state = c.resume();
+        if (state==CoreState::Aborted) {
             ok = false;
             break;
-        };
+        } else if (state==CoreState::Finished) {
+            finished = true;
+        } else if (state==CoreState::Stopped) {
+            stopped = true;
+        }
     }
-    return ok;
+    return std::make_tuple(ok, finished, stopped);
 }
 
 void OperatingPointCore::dump(std::ostream& os) const {

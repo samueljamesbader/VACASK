@@ -920,7 +920,7 @@ CoreCoroutine HBCore::coroutine(bool continuePrevious, ErrorConsumer& errors) {
             }
             // Run
             tried = true;
-            std::tie(converged_, leave) = homotopy->run(errors);
+            std::tie(converged_, leave, std::ignore, std::ignore) = homotopy->run(errors);
             homotopySteps += homotopy->stepCount();
             if (debug>0) {
                 if (converged_) {
@@ -969,14 +969,13 @@ CoreCoroutine HBCore::coroutine(bool continuePrevious, ErrorConsumer& errors) {
 
     // nrSolver.dumpSolution(std::cout, solution.data(), "  ");
 
-    // HB analysis can only Abort or Finish
-    if (converged_) {
-        co_yield CoreState::Finished;
-    } else {
+    if (!converged_) {
         co_yield CoreState::Aborted;
     }
 }
 
+// Runs analysis to the end, ignores Stopped, does not return information on 
+// whether Finished/Stopped was encountered
 bool HBCore::run(bool continuePrevious, ErrorConsumer& errors) {
     auto c = coroutine(continuePrevious, errors);
     bool ok = true;
@@ -984,7 +983,8 @@ bool HBCore::run(bool continuePrevious, ErrorConsumer& errors) {
         if (c.resume()==CoreState::Aborted) {
             ok = false;
             break;
-        };
+        }
+        // Core never yields Finished
     }
     return ok;
 }

@@ -26,8 +26,8 @@ public:
     virtual ~Homotopy() = default;
 
     // Run homotopy, pushing any failure onto errors
-    // Return value: coverged, abort
-    virtual std::tuple<bool, bool> run(ErrorConsumer& errors) { return std::make_tuple(false, false); };
+    // Return value: coverged, abort, finish, stop (finish and stop collected from all solver runs)
+    virtual std::tuple<bool, bool, bool, bool> run(ErrorConsumer& errors) { return std::make_tuple(false, false, false, false); };
     
     // Format progress message
     virtual std::string formatProgress() const { return "Unknown homotopy"; };
@@ -42,9 +42,20 @@ public:
     static Id spice3Src;
 
 protected:
+    // Run core solver, collect finish and stop requests
+    // Return value: converged, abort
+    std::tuple<bool, bool> runSolver(bool continuePrevious, ErrorConsumer& errors) {
+        auto [converged, abort, finish, stop] = core.runSolver(continuePrevious, errors);
+        finish_ |= finish;
+        stop_ |= stop;
+        return std::make_tuple(converged, abort);
+    };
+
     Circuit& circuit;
     AnalysisCore& core;
     Int itCount;
+    bool finish_ {false};
+    bool stop_ {false};
 };
 
 }

@@ -8,13 +8,13 @@ GminStepping::GminStepping(Circuit& circuit, AnalysisCore& core, bool gdev)
     : Homotopy(circuit, core), gdev(gdev) {
 }
 
-std::tuple<bool, bool> GminStepping::run(ErrorConsumer& errors) {
+std::tuple<bool, bool, bool, bool> GminStepping::run(ErrorConsumer& errors) {
     auto& options = circuit.simulatorOptions().core();
     auto debug = options.homotopy_debug;
 
     if (options.homotopy_gminsteps<1) {
         // Skip it
-        return std::make_tuple(false, false);
+        return std::make_tuple(false, false, false, false);
     }
 
     // Allocate storage for analysis state
@@ -66,7 +66,7 @@ std::tuple<bool, bool> GminStepping::run(ErrorConsumer& errors) {
         // If previous runSolver() converged we can force bypass in first iteration
         // If not, we do not force it. 
         core.commonData().requestForcedBypass = converged && options.nr_contbypass;
-        std::tie(converged, leave, std::ignore, std::ignore) = core.runSolver(continuation, errors);
+        std::tie(converged, leave) = runSolver(continuation, errors);
         itCount++;
         if (debug>0) {
             Simulator::dbg() << formatProgress() << ", step " << itCount << " " 
@@ -162,7 +162,7 @@ std::tuple<bool, bool> GminStepping::run(ErrorConsumer& errors) {
             core.commonData().requestForcedBypass = true;
 
             // Try with original gmin, but this time with continuation
-            std::tie(converged, leave, std::ignore, std::ignore) = core.runSolver(continuation, errors);
+            std::tie(converged, leave) = runSolver(continuation, errors);
             itCount++;
             if (debug>0) {
                 Simulator::dbg() << formatProgress() << ", final step " 
@@ -179,7 +179,7 @@ std::tuple<bool, bool> GminStepping::run(ErrorConsumer& errors) {
     // Deallocate state storage
     core.deallocateStateStorage(1);
 
-    return std::make_tuple(converged, leave);
+    return std::make_tuple(converged, leave, finish_, stop_);
 }
     
 std::string GminStepping::formatProgress() const {
@@ -200,14 +200,14 @@ Spice3GminStepping::Spice3GminStepping(Circuit& circuit, AnalysisCore& core)
     : Homotopy(circuit, core) {
 }
 
-std::tuple<bool, bool> Spice3GminStepping::run(ErrorConsumer& errors) {
+std::tuple<bool, bool, bool, bool> Spice3GminStepping::run(ErrorConsumer& errors) {
     auto& options = circuit.simulatorOptions().core();
     auto debug = options.homotopy_debug;
     bool converged = false;
 
     if (options.homotopy_gminsteps<1) {
         // Skip it
-        return std::make_tuple(false, false);
+        return std::make_tuple(false, false, false, false);
     }
 
     // End value
@@ -244,7 +244,7 @@ std::tuple<bool, bool> Spice3GminStepping::run(ErrorConsumer& errors) {
         // If previous runSolver() converged we can force bypass in first iteration
         // If not, we do not force it. 
         core.commonData().requestForcedBypass = converged && options.nr_contbypass;
-        std::tie(converged, leave, std::ignore, std::ignore) = core.runSolver(continuation, errors);
+        std::tie(converged, leave) = runSolver(continuation, errors);
         itCount++;
         if (debug>0) {
             Simulator::dbg() << formatProgress() << ", step " << itCount << " " 
@@ -270,7 +270,7 @@ std::tuple<bool, bool> Spice3GminStepping::run(ErrorConsumer& errors) {
             core.commonData().requestForcedBypass = true;
 
             // Try with original gmin, but this time with continuation
-            std::tie(converged, leave, std::ignore, std::ignore) = core.runSolver(continuation, errors);
+            std::tie(converged, leave) = runSolver(continuation, errors);
             itCount++;
             if (debug>0) {
                 Simulator::dbg() << formatProgress() << ", final step  " 
@@ -284,7 +284,7 @@ std::tuple<bool, bool> Spice3GminStepping::run(ErrorConsumer& errors) {
         converged = false;
     }
     
-    return std::make_tuple(converged, leave);
+    return std::make_tuple(converged, leave, finish_, stop_);
 }
 
 std::string Spice3GminStepping::formatProgress() const {

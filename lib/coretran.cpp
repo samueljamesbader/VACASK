@@ -646,8 +646,12 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     auto n = circuit.unknownCount();
 
     // Final step evaluation before finishing, if enabled and any instance needs it
-    auto finalStepOk = [&]() {
-        if (!finalStep ||
+    // finish is true if the analysis ends because $finish was requested
+    auto finalStepOk = [&](bool finish) {
+        if (!(
+                (finalStepGate==FinalStepGate::Yes) ||
+                (finalStepGate==FinalStepGate::OnFinish && finish)
+            ) ||
             !circuit.checkFlags(Circuit::Flags::GatedGlobalEvents) || !circuit.checkFlags(Circuit::Flags::FinalStep)
         ) {
             return true;
@@ -671,17 +675,20 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     if (params.stop<0) {
         errors.push(TranTstopNegative{});
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // Recording start must be before stop, unless stop is 0
     if (params.start>=params.stop && params.stop>0) {
         errors.push(TranTstartAfterStop{});
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     if (params.maxstep<0) {
         errors.push(TranMaxstepNegative{});
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // Set up integration method
@@ -703,6 +710,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     } else {
         errors.push(TranMethodUnknown{options.tran_method});
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // Transient noise, check parameters, prepare analysis
@@ -718,12 +726,14 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         if (params.noisemode!=noiseZoh && params.noisemode!=noiseSde) {
             errors.push(TranNoiseModeUnknown{});
             co_yield CoreState::Aborted;
+            co_return;
         }
 
         // Check noisefmax
         if (noisefmax<0) {
             errors.push(TranNoisefmaxNegative{});
             co_yield CoreState::Aborted;
+            co_return;
         }
 
         // Check oversample
@@ -731,12 +741,14 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         if (oversampling<1) {
             errors.push(TranOversampleTooSmall{});
             co_yield CoreState::Aborted;
+            co_return;
         }
 
         // Check rampfrac
         if (params.rampfrac<0 || params.rampfrac>1) {
             errors.push(TranRampfracOutOfRange{});
             co_yield CoreState::Aborted;
+            co_return;
         }
 
         // Noise sample rate is 2*fmax*oversample
@@ -753,6 +765,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         if (noisefmin>=noisefmax) {
             errors.push(TranNoisefminTooHigh{});
             co_yield CoreState::Aborted;
+            co_return;
         }
 
         // Seed random generator
@@ -762,6 +775,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         auto [countOk, nWhite, nFlicker, maxNsCount] = countNoiseSources(errors); 
         if (!countOk) {
             co_yield CoreState::Aborted;
+            co_return;
         }
         
         if (params.noisemode==noiseZoh) {
@@ -779,6 +793,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
                 // Too many rows
                 errors.push(TranNoiseRowsExceeded{});
                 co_yield CoreState::Aborted;
+                co_return;
             }
 
             // k above 52 does not make sense (exceeds double precision)
@@ -920,9 +935,11 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             opCore_.solver().enableForces(icForcesSlot, true);    
         }
         // Run op analysis
-        if (!opCore_.run(opContinuePrevious, errors)) {
+        auto [opOk, opFinish, opStop] = opCore_.run(opContinuePrevious, errors);
+        if (!opOk) {
             errors.push(TranOperatingPointFailed{});
             co_yield CoreState::Aborted;
+            co_return;
         }
         // Copy solution to transient solution
         solution.vector() = opSolution.vector();
@@ -971,6 +988,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
                         if (strictforce) {
                             errors.push(TranNrSolverFailed{});
                             co_yield CoreState::Aborted;
+                            co_return;
                         }
                         Simulator::wrn() << "Warning, setting IC forces from solution '"+solutionName+"' failed.\n";
                         nrSolver.forces(2).clear();
@@ -993,6 +1011,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     } else {
         errors.push(TranIcModeUnknown{});
         co_yield CoreState::Aborted;
+        co_return;
     }
     // opCore_.dump(Simulator::dbg()); Simulator::dbg() << "\n";
     nPoints++;
@@ -1009,6 +1028,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         if (params.write && !Simulator::noOutput() && outfile) {
             if (!outfile->addPoint(errors)) {
                 co_yield CoreState::Aborted;
+                co_return;
             }
         }
     }
@@ -1070,17 +1090,20 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     if (!evalAndLoadWrapper(esInit, lsInit, errors)) {
         // Error was already set in the wrapper
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // Accept point at t=0 in devices
     if (!circuit.accept()) {
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // Call onTimeStepAccepted for point at t=0
     auto [onTsAcceptOk0, stepBound0] = onTimestepAccepted(0.0, 0.0, 1, errors);
     if (!onTsAcceptOk0) {
         co_yield CoreState::Aborted;
+        co_return;
     }
     
     // First buildNoiseResidual() call just prepares flicker noise coefficients
@@ -1088,6 +1111,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     if (noisefmax) {
         if (!nrSolver.collectNoiseScaling(errors)) {
             co_yield CoreState::Aborted;
+            co_return;
         }
     }
 
@@ -1103,10 +1127,12 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     finishFlag |= esInit.data.requests.finish;
     stopFlag |= esInit.data.requests.stop;
     if (finishFlag) {
-        if (!finalStepOk()) {
+        if (!finalStepOk(true)) {
             co_yield CoreState::Aborted;
+            co_return;
         }
         co_yield CoreState::Finished;
+        co_return;
     } else if (stopFlag) {
         co_yield CoreState::Stopped;
     }
@@ -1116,10 +1142,10 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         if (debug) {
             Simulator::dbg() << "Transient analysis finished.\n";
         }
-        if (!finalStepOk()) {
+        if (!finalStepOk(false)) {
             co_yield CoreState::Aborted;
         }
-        co_yield CoreState::Finished;
+        co_return;
     }
 
     // Clear Converged, Bypassed, and HasDeviceHistory flags
@@ -1208,6 +1234,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         auto [ok, changed] = nrSolver.advanceNoise(tSolve, hk, randomGenerator, errors);
         if (!ok) {
             co_yield CoreState::Aborted;
+            co_return;
         }
     }
 
@@ -1277,11 +1304,13 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         if (havePredictor && !predictorCoeffs.computeAndScalePredictor(pastTimesteps, hk)) {
             errors.push(TranPredictorFailed{});
             co_yield CoreState::Aborted;
+            co_return;
         }
         // Integrator coeffs must be scaled
         if (!integCoeffs.computeAndScaleDifferentiator(pastTimesteps, hk)) {
             errors.push(TranCorrectorFailed{});
             co_yield CoreState::Aborted;
+            co_return;
         }
 
         // Compute predictor, use it to start NR solver
@@ -1339,6 +1368,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
                     Simulator::dbg() << "Abort requested during evaluation.\n";
                 } 
                 co_yield CoreState::Aborted;
+                co_return;
             }
             // No Abort, solver failed
         }
@@ -1349,6 +1379,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             if (!nrSolver.computeNoiseSolutionContribution(errors)) {
                 errors.push(TranNrSolverFailed{});
                 co_yield CoreState::Aborted;
+                co_return;
             }
             // Compute noiseless solution
             auto& negNoise = nrSolver.noiseSolutionContribution();
@@ -1629,10 +1660,12 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
                     } else {
                         errors.push(TranBadLteReference{});
                         co_yield CoreState::Aborted;
+                        co_return;
                     }
                 } else {
                     errors.push(TranBadLteReference{});
                     co_yield CoreState::Aborted;
+                    co_return;
                 }
                 double tol = std::max(std::fabs(tolref*options.reltol), commons.unknown_abstol[i]);
 
@@ -1763,6 +1796,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
                 DBGCHECK(true, "Internal breakpoint handling error at rejection, t="+std::to_string(tk)+".");
                 errors.push(TranBreakpointPanic{});
                 co_yield CoreState::Aborted;
+                co_return;
             }
             // Is next break point after tk
             if (nextBreakPoint>tk) {
@@ -1885,6 +1919,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
                 if (params.write && !Simulator::noOutput() && outfile) {
                     if (!outfile->addPoint(errors)) {
                         co_yield CoreState::Aborted;
+                        co_return;
                     }
                 }
             }
@@ -1900,6 +1935,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             // Accept point in devices
             if (!circuit.accept()) {
                 co_yield CoreState::Aborted;
+                co_return;
             }
 
             // Notify subclasses (e.g. PssTranCore) of the accepted point.
@@ -1916,6 +1952,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             auto [onTsAcceptOk, stepBound] = onTimestepAccepted(tSolve, hk, order, errors);
             if (!onTsAcceptOk) {
                 co_yield CoreState::Aborted;
+                co_return;
             }
             // Step bounding requested by onTimestepAccepted()
             if (stepBound>0) {
@@ -1946,6 +1983,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
                 auto [ok, changed] = nrSolver.advanceNoise(tSolveNew, hkNew, randomGenerator, errors);
                 if (!ok) {
                     co_yield CoreState::Aborted;
+                    co_return;
                 }
             }
 
@@ -1957,10 +1995,12 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
                     Simulator::dbg() << "Finishing analysis on request.\n";
                 }
                 finished = true;
-                if (!finalStepOk()) {
+                if (!finalStepOk(true)) {
                     co_yield CoreState::Aborted;
+                    co_return;
                 }
                 co_yield CoreState::Finished;
+                co_return;
             } else if (nrSolver.evalSetup().data.requests.stop) {
                 if (debug) {
                     Simulator::dbg() << "Stoppings analysis on request.\n";
@@ -2001,6 +2041,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         if (hk<tSolve*timeRelativeTolerance) {
             errors.push(TranTimestepTooSmall{});
             co_yield CoreState::Aborted;
+            co_return;
         }
 
         // If we just accepted a timepoint, we still have points to compute, and tran_contbypass=1
@@ -2017,10 +2058,10 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         }
     }
 
-    if (!finalStepOk()) {
+    if (!finalStepOk(false)) {
         co_yield CoreState::Aborted;
+        co_return;
     }
-    co_yield CoreState::Finished;
 }
 
 std::tuple<bool, bool> TranCore::finalEvaluation(ErrorConsumer& errors) {
@@ -2055,6 +2096,8 @@ std::tuple<bool, bool> TranCore::finalEvaluation(ErrorConsumer& errors) {
     return std::make_tuple(true, es.data.requests.abort);
 }
 
+// Runs analysis to the end, ignores Stopped, does not return information on 
+// whether Finished/Stopped was encountered
 bool TranCore::run(bool continuePrevious, ErrorConsumer& errors) {
     auto c = coroutine(continuePrevious, errors);
     bool ok = true;

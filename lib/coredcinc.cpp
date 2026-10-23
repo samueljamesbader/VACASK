@@ -139,10 +139,11 @@ CoreCoroutine DCIncrementalCore::coroutine(bool continuePrevious, ErrorConsumer&
     // Make sure structures are large enough
     incrementalSolution.resize(n+1);
     
-    auto opOk = params.opParams.solve ? opCore_.run(continuePrevious, errors) : opCore_.evaluate(true, errors);
+    auto [opOk, finish, stop] = params.opParams.solve ? opCore_.run(continuePrevious, errors) : opCore_.evaluate(true, errors);
     if (!opOk) {
         errors.push(DcIncOperatingPointFailed{});
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     LoadSetup lsRhs { 
@@ -161,6 +162,7 @@ CoreCoroutine DCIncrementalCore::coroutine(bool continuePrevious, ErrorConsumer&
     if (!params.opParams.solve && !opCore_.solver().linearSolver()->factor(errors)) {
         errors.push(DcIncMatrixError{});
         co_yield CoreState::Aborted;
+        co_return;
     }
     
     // Prepare RHS (add excitations given by delta parameter)
@@ -173,6 +175,7 @@ CoreCoroutine DCIncrementalCore::coroutine(bool continuePrevious, ErrorConsumer&
             Simulator::dbg() << "Error in DC incremental excitation load.\n";
         }
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // Change sign of residual because it is on the RHS
@@ -192,6 +195,7 @@ CoreCoroutine DCIncrementalCore::coroutine(bool continuePrevious, ErrorConsumer&
     if (!opCore_.solver().linearSolver()->solve(dataWithoutBucket(incrementalSolution, bucketSize), errors)) {
         errors.push(DcIncMatrixError{});
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // Set solution bucket to 0
@@ -203,6 +207,7 @@ CoreCoroutine DCIncrementalCore::coroutine(bool continuePrevious, ErrorConsumer&
             Simulator::dbg() << "A solution entry is not finite. Solver failed.\n";
         }
         co_yield CoreState::Aborted;
+        co_return;
     }
     
     if (debug>0) {
@@ -213,34 +218,50 @@ CoreCoroutine DCIncrementalCore::coroutine(bool continuePrevious, ErrorConsumer&
     if (params.write && !Simulator::noOutput() && outfile) {
         if (!outfile->addPoint(errors)) {
             co_yield CoreState::Aborted;
+            co_return;
         }
     }
 
     // Invoke the final step via opCore
-    if (finalStep &&
+    if ((
+            (finalStepGate==FinalStepGate::Yes) ||
+            (finalStepGate==FinalStepGate::OnFinish && finish)
+        ) &&
         circuit.checkFlags(Circuit::Flags::GatedGlobalEvents) && circuit.checkFlags(Circuit::Flags::FinalStep)
     ) {
         auto [ok, aborted] = opCore_.finalEvaluation(errors);
         if (!ok || aborted) {
             co_yield CoreState::Aborted;
+            co_return;
         }
     }
 
     setProgress(1);
 
-    co_yield CoreState::Finished;
+    if (finish) {
+        co_yield CoreState::Finished;
+    } else if (stop) {
+        co_yield CoreState::Stopped;
+    }
 }
 
-bool DCIncrementalCore::run(bool continuePrevious, ErrorConsumer& errors) {
+std::tuple<bool, bool, bool> DCIncrementalCore::run(bool continuePrevious, ErrorConsumer& errors) {
     auto c = coroutine(continuePrevious, errors);
     bool ok = true;
+    bool finished = false;
+    bool stopped = false;
     while (!c.done()) {
-        if (c.resume()==CoreState::Aborted) {
+        auto state = c.resume();
+        if (state==CoreState::Aborted) {
             ok = false;
             break;
-        };
+        } else if (state==CoreState::Finished) {
+            finished = true;
+        } else if (state==CoreState::Stopped) {
+            stopped = true;
+        }
     }
-    return ok;
+    return std::make_tuple(ok, finished, stopped);
 }
 
 void DCIncrementalCore::dump(std::ostream& os) const {

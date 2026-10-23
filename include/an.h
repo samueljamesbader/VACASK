@@ -35,9 +35,56 @@ enum class AnalysisState { Uninitilized=0, Aborted, Stopped, Finished, SweepPoin
 // Analysis coroutine type
 typedef Generator<AnalysisState> AnalysisCoroutine;
 
+// OP analysis
+//   abort  - aborts analysis, -> Aborted
+//   stop   - ignored, run to end, -> Stopped
+//   finish - ignored, run to end, -> Finished
+// Swept OP analysis
+//   abort  - abort analysis, -> Aborted, abort sweep
+//   stop   - ignored, run to end, -> Stopped, sweep paused
+//   finish - ignored, run to end, -> Finished, sweep finishes
+// Tran analysis
+//   abort  - aborts analysis, -> Aborted
+//   stop   - pauses analysis, -> Stopped
+//   finish - finishes analysis, -> Finished
+// Swept tran analysis
+//   abort  - aborts analysis, -> Aborted, abort sweep
+//   stop   - pauses analysis, -> Stopped, sweep also stopped
+//   finish - finishes analysis, -> Finished, sweep moves to next point
+// Other analyses
+//   abort  - aborts analysis, -> Aborted
+//   stop   - ignored, run to end, -> Stopped
+//   finish - ignored, run to end, -> Finished
+// Swept other analyses
+//   abort  - aborts analysis, -> Aborted, abort sweep
+//   stop   - ignored, run to end, -> Stopped, sweep paused
+//   finish - ignored, run to end, -> Finished, sweep finishes
+
+// Sweep policy on
+//   Abort
+//   - no policy for now, abort sweep
+//   Finished
+//   - stop sweep
+//   - resume next point
+//   Stopped 
+//   - Stop, allow analysis resume
+//   - Stop, move to next point
+// Set in analysis. 
+
 // Generic analysis
 class Analysis : public OutputDescriptorResolver {
 public:
+    // CoreStatus::Stopped always stops sweep, policy determines what resume does
+    enum class SweepResumePolicy { 
+        ResumeAnalysis,    // Resumes with stopped analysis
+        AdvanceToNextPoint // Advances sweep to next point
+    };
+    // CoreStatus::Finished always finishes swept analysis, policy determines how sweep handles it
+    enum class SweepFinishPolicy { 
+        FinishSweep,       // Finishes sweep
+        AdvanceToNextPoint // Advances to next point
+    };
+
     typedef Analysis* (*AnalysisFactory)(PTAnalysis& ptAnalysis, Circuit& circuit, Status& s);
 
     Analysis(const std::string& name, Circuit& circuit, PTAnalysis& ptAnalysis);
@@ -115,7 +162,7 @@ public:
     // Finish coroutine
     bool finish(Status& s=Status::ignore);
 
-    // Create coroutine, run it until it returns, aborts, or finishes
+    // Create coroutine, run it until it completes, aborts, or finishes
     // Returns ok, can_resume
     std::tuple<bool, bool> run(Status& s=Status::ignore);
 
@@ -155,6 +202,8 @@ protected:
     ParameterSweeper sweeper;
     IStruct<SimulatorOptions> originalSimOptions;
     PTAnalysis& ptAnalysis;
+    SweepResumePolicy sweepResumePolicy {SweepResumePolicy::ResumeAnalysis};
+    SweepFinishPolicy sweepFinishPolicy {SweepFinishPolicy::AdvanceToNextPoint};
     
     // Analysis::run() steps:
 
@@ -217,7 +266,7 @@ protected:
     virtual bool initializeOutputs(ErrorConsumer& errors) = 0;
 
     // Enable/disable initial/final step, does nothing by default
-    virtual void initialFinalGate(bool initialEnabled, bool finalEnabled) {};
+    virtual void initialFinalGate(bool initialEnabled, AnalysisCore::FinalStepGate finalPolicy) {};
     
     // Call Sweeper::restoreState() after initializeOutputs() if a sweep wraparound happened
 

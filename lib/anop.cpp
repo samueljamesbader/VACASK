@@ -12,6 +12,11 @@ namespace NAMESPACE {
 OperatingPoint::OperatingPoint(Id name, Circuit& circuit, PTAnalysis& ptAnalysis) 
     : Analysis(name, circuit, ptAnalysis),
       core(*this, params.core(), circuit, commons, jac, solution, states, delayLines_, delayBindings_) {
+    // Change sweep finish and resume policy
+    // $finish finishes sweep (sweep of OP is a DC sweep, $finish means we want to stop sweeping)
+    sweepFinishPolicy = SweepFinishPolicy::FinishSweep;
+    // %stop pauses sweep. OP is completed, CoreStatus::Stopped just signals a $stop
+    sweepResumePolicy = SweepResumePolicy::AdvanceToNextPoint;
 };
 
 Analysis* OperatingPoint::create(PTAnalysis& ptAnalysis, Circuit& circuit, Status& s) {

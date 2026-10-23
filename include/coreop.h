@@ -129,7 +129,7 @@ public:
 
     bool rebuild(ErrorConsumer& errors);
     bool initializeOutputs(const std::string& name, ErrorConsumer& errors);
-    bool run(bool continuePrevious, ErrorConsumer& errors);
+    std::tuple<bool, bool, bool> run(bool continuePrevious, ErrorConsumer& errors);
     // initialFinalGate() is inherited from AnalysisCore. Does not override externally imposed decision. 
     CoreCoroutine coroutine(bool continuePrevious, ErrorConsumer& errors);
     bool finalizeOutputs(ErrorConsumer& errors);
@@ -142,7 +142,8 @@ public:
 
     // Evaluate at current solution, or at the stored solution given by nodeset if atNodeset is true
     // Does not factor the Jacobian, called after rebuild()
-    bool evaluate(bool atNodeset, ErrorConsumer& errors);
+    // Returns: ok, finish, stop
+    std::tuple<bool, bool, bool> evaluate(bool atNodeset, ErrorConsumer& errors);
 
     // One evaluation at the current solution with final step enabled and initial step disabled
     // Returns (ok, aborted)

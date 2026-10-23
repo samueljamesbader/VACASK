@@ -230,6 +230,7 @@ CoreCoroutine ACStbCore::coroutine(bool continuePrevious, ErrorConsumer& errors)
     auto [probeOk, probeSource] = getExcitation(params.probe, errors);
     if (!probeOk) {
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // Is probe source a voltage source? 
@@ -237,6 +238,7 @@ CoreCoroutine ACStbCore::coroutine(bool continuePrevious, ErrorConsumer& errors)
     if (!(sdev->isSource() && sdev->isVoltageSource())) {
         errors.push(StbBadProbe{});
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // Get response scaling factor
@@ -260,6 +262,7 @@ CoreCoroutine ACStbCore::coroutine(bool continuePrevious, ErrorConsumer& errors)
         if (!node) {
             errors.push(StbBadLocalGnd{});
             co_yield CoreState::Aborted;
+            co_return;
         }
         refGnd = node->unknownIndex();
     }
@@ -268,10 +271,11 @@ CoreCoroutine ACStbCore::coroutine(bool continuePrevious, ErrorConsumer& errors)
     resultsVector.resize(to_int(StbResult::COUNT));
     
     // Compute operating point or evaluate at stored solution
-    auto opOk = params.opParams.solve ? opCore_.run(continuePrevious, errors) : opCore_.evaluate(true, errors);
+    auto [opOk, finish, stop] = params.opParams.solve ? opCore_.run(continuePrevious, errors) : opCore_.evaluate(true, errors);
     if (!opOk) {
         errors.push(StbOperatingPointFailed{});
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     auto& options = circuit.simulatorOptions().core();
@@ -323,6 +327,7 @@ CoreCoroutine ACStbCore::coroutine(bool continuePrevious, ErrorConsumer& errors)
             Simulator::dbg() << "Error in AC Jacobian evaluation.\n";
         }
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // Handle Abort, Finish, Stop
@@ -331,18 +336,19 @@ CoreCoroutine ACStbCore::coroutine(bool continuePrevious, ErrorConsumer& errors)
             Simulator::dbg() << "Abort requested during AC Jacobian evaluation. Exiting.\n";
         }
         co_yield CoreState::Aborted;
+        co_return;
     }
     if (esReactive.data.requests.finish) {
         if (debug>0) {
-            Simulator::dbg() << "Finish requested during AC Jacobian evaluation. Exiting.\n";
+            Simulator::dbg() << "Finish requested during AC Jacobian evaluation.\n";
         }
-        co_yield CoreState::Finished;
+        finish = true;
     }
     if (esReactive.data.requests.stop) {
         if (debug>0) {
-            Simulator::dbg() << "Stop requested during AC Jacobian evaluation. Exiting.\n";
+            Simulator::dbg() << "Stop requested during AC Jacobian evaluation.\n";
         }
-        co_yield CoreState::Stopped;
+        stop = true;
     }
 
     // Create sweeper
@@ -350,6 +356,7 @@ CoreCoroutine ACStbCore::coroutine(bool continuePrevious, ErrorConsumer& errors)
     if (!sweeper.setup(params, errors)) {
         errors.push(StbSweepSetupFailed{});
         co_yield CoreState::Aborted;
+        co_return;
     }
     if (progressReporter) {
         progressReporter->setValueFormat(ProgressReporter::ValueFormat::Scientific, 6);
@@ -583,33 +590,49 @@ CoreCoroutine ACStbCore::coroutine(bool continuePrevious, ErrorConsumer& errors)
     // We only changed the bindings of the reactive Jacobian entries.
 
     // Invoke the final step via opCore
-    if (finished && finalStep &&
+    if (finished && (
+            (finalStepGate==FinalStepGate::Yes) ||
+            (finalStepGate==FinalStepGate::OnFinish && finish)
+        ) &&
         circuit.checkFlags(Circuit::Flags::GatedGlobalEvents) && circuit.checkFlags(Circuit::Flags::FinalStep)
     ) {
         auto [ok, aborted] = opCore_.finalEvaluation(errors);
         if (!ok || aborted) {
             co_yield CoreState::Aborted;
+            co_return;
         }
     }
 
-    if (finished) {
-        co_yield CoreState::Finished;
-    } else {
+    if (!finished) {
         errors.push(StbSweepAborted{frequency});
         co_yield CoreState::Aborted;
+        co_return;
+    }
+
+    if (finish) {
+        co_yield CoreState::Finished;
+    } else if (stop) {
+        co_yield CoreState::Stopped;
     }
 }
 
-bool ACStbCore::run(bool continuePrevious, ErrorConsumer& errors) {
+std::tuple<bool, bool, bool> ACStbCore::run(bool continuePrevious, ErrorConsumer& errors) {
     auto c = coroutine(continuePrevious, errors);
     bool ok = true;
+    bool finished = false;
+    bool stopped = false;
     while (!c.done()) {
-        if (c.resume()==CoreState::Aborted) {
+        auto state = c.resume();
+        if (state==CoreState::Aborted) {
             ok = false;
             break;
-        };
+        } else if (state==CoreState::Finished) {
+            finished = true;
+        } else if (state==CoreState::Stopped) {
+            stopped = true;
+        }
     }
-    return ok;
+    return std::make_tuple(ok, finished, stopped);
 }
 
 void ACStbCore::dump(std::ostream& os) const {

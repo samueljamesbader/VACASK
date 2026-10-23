@@ -76,12 +76,12 @@ protected:
     AnalysisCore& analysisCore() override { return smsigCore; };
 
     // initial/final step gate - forward initial to opCore, final to smsigCore
-    void initialFinalGate(bool initialEnabled, bool finalEnabled) override { 
+    void initialFinalGate(bool initialEnabled, AnalysisCore::FinalStepGate finalPolicy) override {
         // opCore performs initial step for every small signal analysis run
-        opCore.initialFinalGate(true, false); 
-        // smsigCore performs final step for every small signal analysis run, 
+        opCore.initialFinalGate(true, AnalysisCore::FinalStepGate::No);
+        // smsigCore performs final step for every small signal analysis run,
         // delegates it to smsigCore which calls the opCore's final step
-        smsigCore.initialFinalGate(false, true); 
+        smsigCore.initialFinalGate(false, AnalysisCore::FinalStepGate::Yes);
     };
 
     // Create core coroutine

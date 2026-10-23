@@ -190,13 +190,15 @@ CoreCoroutine DCXFCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     auto [ok, up, un] = getDiffNodePair(params.out, errors);
     if (!ok) {
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // Compute operating point or evaluate at stored solution
-    auto opOk = params.opParams.solve ? opCore_.run(continuePrevious, errors) : opCore_.evaluate(true, errors);
+    auto [opOk, finish, stop] = params.opParams.solve ? opCore_.run(continuePrevious, errors) : opCore_.evaluate(true, errors);
     if (!opOk) {
         errors.push(DcxfOperatingPointFailed{});
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     auto& options = circuit.simulatorOptions().core();
@@ -210,6 +212,7 @@ CoreCoroutine DCXFCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     if (!params.opParams.solve && !opCore_.solver().linearSolver()->factor(errors)) {
         errors.push(DcxfMatrixError{});
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // Get RHS vector
@@ -313,16 +316,21 @@ CoreCoroutine DCXFCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     if (params.write && !Simulator::noOutput() && outfile) {
         if (!outfile->addPoint(errors)) {
             co_yield CoreState::Aborted;
+            co_return;
         }
     }
 
     // Invoke the final step via opCore
-    if (!error && finalStep &&
+    if (!error && (
+            (finalStepGate==FinalStepGate::Yes) ||
+            (finalStepGate==FinalStepGate::OnFinish && finish)
+        ) &&
         circuit.checkFlags(Circuit::Flags::GatedGlobalEvents) && circuit.checkFlags(Circuit::Flags::FinalStep)
     ) {
         auto [ok, aborted] = opCore_.finalEvaluation(errors);
         if (!ok || aborted) {
             co_yield CoreState::Aborted;
+            co_return;
         }
     }
 
@@ -330,22 +338,33 @@ CoreCoroutine DCXFCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
 
     if (error) {
         co_yield CoreState::Aborted;
-    } else {
-        co_yield CoreState::Finished;
+        co_return;
     }
-    
+
+    if (finish) {
+        co_yield CoreState::Finished;
+    } else if (stop) {
+        co_yield CoreState::Stopped;
+    }
 }
 
-bool DCXFCore::run(bool continuePrevious, ErrorConsumer& errors) {
+std::tuple<bool, bool, bool> DCXFCore::run(bool continuePrevious, ErrorConsumer& errors) {
     auto c = coroutine(continuePrevious, errors);
     bool ok = true;
+    bool finished = false;
+    bool stopped = false;
     while (!c.done()) {
-        if (c.resume()==CoreState::Aborted) {
+        auto state = c.resume();
+        if (state==CoreState::Aborted) {
             ok = false;
             break;
-        };
+        } else if (state==CoreState::Finished) {
+            finished = true;
+        } else if (state==CoreState::Stopped) {
+            stopped = true;
+        }
     }
-    return ok;
+    return std::make_tuple(ok, finished, stopped);
 }
 
 void DCXFCore::dump(std::ostream& os) const {

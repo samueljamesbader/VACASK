@@ -240,13 +240,15 @@ CoreCoroutine ACXFCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     auto [ok, up, un] = getDiffNodePair(params.out, errors);
     if (!ok) {
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // Compute operating point or evaluate at stored solution
-    auto opOk = params.opParams.solve ? opCore_.run(continuePrevious, errors) : opCore_.evaluate(true, errors);
+    auto [opOk, finish, stop] = params.opParams.solve ? opCore_.run(continuePrevious, errors) : opCore_.evaluate(true, errors);
     if (!opOk) {
         errors.push(AcxfOperatingPointFailed{});
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     auto& options = circuit.simulatorOptions().core();
@@ -298,6 +300,7 @@ CoreCoroutine ACXFCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             Simulator::dbg() << "Error in AC Jacobian evaluation.\n";
         }
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // Handle Abort, Finish, Stop
@@ -306,18 +309,19 @@ CoreCoroutine ACXFCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             Simulator::dbg() << "Abort requested during AC Jacobian evaluation. Exiting.\n";
         }
         co_yield CoreState::Aborted;
+        co_return;
     }
     if (esReactive.data.requests.finish) {
         if (debug>0) {
-            Simulator::dbg() << "Finish requested during AC Jacobian evaluation. Exiting.\n";
+            Simulator::dbg() << "Finish requested during AC Jacobian evaluation.\n";
         }
-        co_yield CoreState::Finished;
+        finish = true;
     }
     if (esReactive.data.requests.stop) {
         if (debug>0) {
-            Simulator::dbg() << "Stop requested during AC Jacobian evaluation. Exiting.\n";
+            Simulator::dbg() << "Stop requested during AC Jacobian evaluation.\n";
         }
-        co_yield CoreState::Stopped;
+        stop = true;
     }
 
     // Create sweeper, put it in unique ptr to free it when method returns
@@ -325,6 +329,7 @@ CoreCoroutine ACXFCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     if (!sweeper.setup(params, errors)) {
         errors.push(AcxfSweepSetupFailed{});
         co_yield CoreState::Aborted;
+        co_return;
     }
     if (progressReporter) {
         progressReporter->setValueFormat(ProgressReporter::ValueFormat::Scientific, 6);
@@ -570,33 +575,49 @@ CoreCoroutine ACXFCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     // We only changed the bindings of the reactive Jacobian entries.
 
     // Invoke the final step via opCore
-    if (finished && finalStep &&
+    if (finished && (
+            (finalStepGate==FinalStepGate::Yes) ||
+            (finalStepGate==FinalStepGate::OnFinish && finish)
+        ) &&
         circuit.checkFlags(Circuit::Flags::GatedGlobalEvents) && circuit.checkFlags(Circuit::Flags::FinalStep)
     ) {
         auto [ok, aborted] = opCore_.finalEvaluation(errors);
         if (!ok || aborted) {
             co_yield CoreState::Aborted;
+            co_return;
         }
     }
 
-    if (finished) {
-        co_yield CoreState::Finished;
-    } else {
+    if (!finished) {
         errors.push(AcxfSweepAborted{frequency});
         co_yield CoreState::Aborted;
+        co_return;
+    }
+
+    if (finish) {
+        co_yield CoreState::Finished;
+    } else if (stop) {
+        co_yield CoreState::Stopped;
     }
 }
 
-bool ACXFCore::run(bool continuePrevious, ErrorConsumer& errors) {
+std::tuple<bool, bool, bool> ACXFCore::run(bool continuePrevious, ErrorConsumer& errors) {
     auto c = coroutine(continuePrevious, errors);
     bool ok = true;
+    bool finished = false;
+    bool stopped = false;
     while (!c.done()) {
-        if (c.resume()==CoreState::Aborted) {
+        auto state = c.resume();
+        if (state==CoreState::Aborted) {
             ok = false;
             break;
-        };
+        } else if (state==CoreState::Finished) {
+            finished = true;
+        } else if (state==CoreState::Stopped) {
+            stopped = true;
+        }
     }
-    return ok;
+    return std::make_tuple(ok, finished, stopped);
 }
 
 void ACXFCore::dump(std::ostream& os) const {

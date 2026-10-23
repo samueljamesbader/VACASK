@@ -732,9 +732,7 @@ CoreCoroutine HBNoiseCore::coroutine(bool continuePrevious, ErrorConsumer& error
         Simulator::dbg() << "HB periodic noise frequency sweep " << (finished ? "completed" : "exited prematurely") << ".\n";
     }
 
-    if (finished) {
-        co_yield CoreState::Finished;
-    } else {
+    if (!finished) {
         errors.push(HbNoiseSweepAborted{frequency});
         co_yield CoreState::Aborted;
     }
@@ -747,7 +745,8 @@ bool HBNoiseCore::run(bool continuePrevious, ErrorConsumer& errors) {
         if (c.resume()==CoreState::Aborted) {
             ok = false;
             break;
-        };
+        }
+        // Core never yields Finished
     }
     return ok;
 }

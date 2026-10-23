@@ -1,0 +1,92 @@
+$finish in a dc sweep and in a transient sweep
+
+// The trip module is a resistor that invokes $finish when the voltage
+// across it exceeds vth=2.2V. The source is a ramp from val0 to val1
+// in 1ms. The op analysis sees val0, the transient sees the ramp.
+//
+// $finish does not interrupt the point that requests it. The point is
+// solved to convergence and written to the output. What happens next
+// depends on the analysis.
+//
+// In op analysis $finish ends the whole sweep. The dc sweep runs val0
+// from 0V to 5V in 0.5V steps. It ends at 2.5V, so only 6 of the 11
+// points are in the output.
+//
+// In transient analysis $finish ends only the transient of the current
+// sweep point, the sweep continues with the next point. The transient
+// sweep runs val1 over 1V..5V. For val1<=2V the threshold is never
+// exceeded and the transient runs to 1ms. For val1>=3V the ramp crosses
+// 2.2V at 2.2ms/val1 and the transient ends at the first accepted
+// timepoint above the threshold.
+//
+// The $strobe in the model shows the evaluations that request $finish.
+// The @(final_step) block prints the time and the voltage at the final
+// step. OpenVAF gates it with the FINAL_STEP evaluation flag only when
+// the -s option is given (passed via the cmdline parameter of the load
+// directive). Without -s the block runs in every evaluation.
+// The sweep_debug option prints the sweep points as they are computed.
+
+ground 0
+
+load "trip.va" cmdline=["-s"]
+
+model vsrc vsource
+model trip trip
+
+vin (in 0) vsrc type="pulse" val0=0 val1=1 rise=1m width=1
+x1 (in 0) trip r=1k vth=2.2
+
+control
+  options sweep_debug=1
+
+  print ("--- dc sweep ---")
+  sweep v0 instance="vin" parameter="val0" from=0 to=5 mode="lin" points=10
+    analysis dc1 op
+
+  print ("--- tran sweep ---")
+  sweep v1 instance="vin" parameter="val1" from=1 to=5 mode="lin" points=4
+    analysis tran1 tran stop=1m step=10u maxstep=10u
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "trip.va" <<<FILE
+`include "disciplines.vams"
+
+module trip(p, n);
+    inout p, n;
+    electrical p, n;
+
+    (*type="instance"*) parameter real r = 1k from (0:inf);
+    (*type="instance"*) parameter real vth = 1;
+
+    analog begin
+        I(p, n) <+ V(p, n)/r;
+        if (V(p, n) > vth) begin
+            $strobe("V=%g exceeds vth=%g, requesting $finish", V(p, n), vth);
+            $finish(0);
+        end
+        @(final_step) begin
+            $strobe("final step: t=%g, V=%g", $abstime, V(p, n));
+        end
+    end
+endmodule
+>>>FILE
+
+embed "runme.py" <<<FILE
+from vacask.rawfile import rawread
+
+dc1 = rawread('dc1.raw').get()
+v = dc1['in']
+
+print("dc sweep: computed", len(v), "of 11 points")
+for vi in v:
+    print("  V(in) =", vi)
+print("  last V(in) =", v[-1], "previous V(in) =", v[-2])
+
+tran1 = rawread('tran1.raw').get(sweeps=1)
+print("tran sweep: computed", tran1.sweepGroups, "of 5 transients")
+for ii in range(tran1.sweepGroups):
+    v = tran1[ii, 'in']
+    print("  ", tran1.sweepData(ii), "last V(in) =", v[-1], "previous V(in) =", v[-2])
+>>>FILE

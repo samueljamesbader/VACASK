@@ -692,7 +692,6 @@ void PssCore::computePhaseConstraint(
 // ----------------------------------------------------------------
 
 CoreCoroutine PssCore::coroutine(bool continuePrevious, ErrorConsumer& errors) {
-
     // Disable shooting transient output
     params.shootParams.write = 0;
 
@@ -724,17 +723,20 @@ CoreCoroutine PssCore::coroutine(bool continuePrevious, ErrorConsumer& errors) {
     ) {
         errors.push(PssStabstepInvalid{});
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // Stabilisation transient, determine initial period from parameters and stored solution
     auto [okStabil, period] = runStabilisation(continuePrevious, errors);
     if (!okStabil) {
         co_yield CoreState::Aborted;
+        co_return;
     }
     // Require tper>0
     if(period <= 0) {
         errors.push(PssTperInvalid{});
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // x_0^(0) is the state of the circuit after running the stabilisation transient
@@ -756,12 +758,14 @@ CoreCoroutine PssCore::coroutine(bool continuePrevious, ErrorConsumer& errors) {
     if (!pssTran_.clearTrajectory(errors)) {
         errors.push(PssShootingTranFailed{});
         co_yield CoreState::Aborted;
+        co_return;
     }
     // No external maxHarm and maxFreq requested
     prepareShoot(T0);
     if (!runShoot(errors)) {
         // runShoot() sets the error code
         co_yield CoreState::Aborted;
+        co_return;
     }
     xT = solution.vector();
 
@@ -786,6 +790,7 @@ CoreCoroutine PssCore::coroutine(bool continuePrevious, ErrorConsumer& errors) {
         if (!pssTran_.phiValid(errors)) {
             errors.push(PssSensitivityFailed{});
             co_yield CoreState::Aborted;
+            co_return;
         }
         auto& tmpPhiT = pssTran_.phiCurrent();
         if (debug>0) {
@@ -849,6 +854,7 @@ CoreCoroutine PssCore::coroutine(bool continuePrevious, ErrorConsumer& errors) {
         if (!Jp.factorAndLuSolve(rhsView, &rowPermView)) {
              errors.push(PssSingularJacobian{});
              co_yield CoreState::Aborted;
+             co_return;
         }
         // Update x0 and T0
         VectorView(x0, 1, n, 1).addScaled(
@@ -862,11 +868,13 @@ CoreCoroutine PssCore::coroutine(bool continuePrevious, ErrorConsumer& errors) {
         if (!pssTran_.clearTrajectory(errors)) {
             errors.push(PssShootingTranFailed{});
             co_yield CoreState::Aborted;
+            co_return;
         }
         prepareShoot(T0);
         if (!runShoot(errors)) {
             // runShoot() sets the error code
             co_yield CoreState::Aborted;
+            co_return;
         }
         xT = solution.vector();
 
@@ -901,6 +909,7 @@ CoreCoroutine PssCore::coroutine(bool continuePrevious, ErrorConsumer& errors) {
     if (!converged) {
         errors.push(PssNoConvergence{options.pss_itl});
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // Store converged monodromy
@@ -930,6 +939,7 @@ CoreCoroutine PssCore::coroutine(bool continuePrevious, ErrorConsumer& errors) {
     if (!pssTran_.clearTrajectory(errors)) {
         errors.push(PssShootingTranFailed{});
         co_yield CoreState::Aborted;
+        co_return;
     }
     // Only capture trajectory if we intend to calculate the adjoint monodromy matrix
     if (params.adjoint) {
@@ -938,6 +948,7 @@ CoreCoroutine PssCore::coroutine(bool continuePrevious, ErrorConsumer& errors) {
     prepareShoot(T0);
     if (!runShoot(errors)) {
         co_yield CoreState::Aborted;
+        co_return;
     }
 
     // Integrate Omega backward using captured trajectory
@@ -945,7 +956,7 @@ CoreCoroutine PssCore::coroutine(bool continuePrevious, ErrorConsumer& errors) {
         if ( !pssTran_.integrateAdjointMonodromy(omegaT_, errors)) {
             errors.push(PssAdjointFailed{});
             co_yield CoreState::Aborted;
-        
+            co_return;
         }
     }
 
@@ -973,8 +984,6 @@ CoreCoroutine PssCore::coroutine(bool continuePrevious, ErrorConsumer& errors) {
     x0_converged_ = x0;
     T0_converged_ = T0;
     setProgress(1);
-    co_yield CoreState::Finished;
-    
 }
 
 bool PssCore::run(bool continuePrevious, ErrorConsumer& errors) {
@@ -985,6 +994,7 @@ bool PssCore::run(bool continuePrevious, ErrorConsumer& errors) {
             ok = false;
             break;
         }
+        // Core never yields Finished
     }
     return ok;
 

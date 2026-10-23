@@ -48,13 +48,13 @@ protected:
     AnalysisCore& analysisCore() override { return tranCore; };
 
     // initial/final step gate
-    void initialFinalGate(bool initialEnabled, bool finalEnabled) override { 
+    void initialFinalGate(bool initialEnabled, AnalysisCore::FinalStepGate finalPolicy) override {
         // opCore performs initial step for every tran run when
         // it is invoked at beginning of analysis (icmode=op)
-        opCore.initialFinalGate(true, false); 
+        opCore.initialFinalGate(true, AnalysisCore::FinalStepGate::No);
         // tranCore performs initial step for runs with icmode=uic)
         // always performs final step
-        tranCore.initialFinalGate(true, true); 
+        tranCore.initialFinalGate(true, AnalysisCore::FinalStepGate::Yes);
     };
 
     CoreCoroutine coreCoroutine(bool continuePrevious, ErrorConsumer& errors) override {

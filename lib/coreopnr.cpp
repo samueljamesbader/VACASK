@@ -759,6 +759,7 @@ std::tuple<bool, bool> OpNRSolver::buildSystem(bool continuePrevious, ErrorConsu
 bool OpNRSolver::evaluate(ErrorConsumer& errors) {
     jac.setAccounting(acct);
 
+    // This also clears flags
     if (!initialize(false, errors)) {
         return false;
     }

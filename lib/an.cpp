@@ -245,6 +245,7 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
         bool firstPoint = true;
         // Initially the outermost sweep index increases
         advancedSweepIndex = 0;
+        bool exitSweepLoop = false;
         do {
             if (sweepDebug>0) {
                 Simulator::dbg() << "Sweep point: " << sweeper.progress() << ".\n";
@@ -358,7 +359,15 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
             }
 
             // Set initial/final step gating
-            initialFinalGate(firstPoint, sweeper.lastPoint());
+            // At the last point the final step is performed, at other points
+            // only if $finish ends the sweep
+            auto finalGate = AnalysisCore::FinalStepGate::No;
+            if (sweeper.lastPoint()) {
+                finalGate = AnalysisCore::FinalStepGate::Yes;
+            } else if (sweepFinishPolicy==SweepFinishPolicy::FinishSweep) {
+                finalGate = AnalysisCore::FinalStepGate::OnFinish;
+            }
+            initialFinalGate(firstPoint, finalGate);
             firstPoint = false;
 
             // Restore analysis state of the sweep whose index increased 
@@ -384,8 +393,8 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
 
             // Create coroutine, continue mode on if state has been restored
             auto cc = coreCoroutine(restoredState, coreErrors);
-            while (cc) {
-                bool exitLoop = false;
+            while (!cc.done()) {
+                bool exitCoreLoop = false;
                 auto state = cc.resume();
                 switch (state) {
                     case CoreState::Aborted:
@@ -396,22 +405,31 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
                         co_yield AnalysisState::Aborted;
                         break;
                     case CoreState::Finished:
-                        // If a core finishes, the analysis is not finished
-                        // because we may still have some sweep points to process.
-                        if (sweepDebug>1) {
-                            Simulator::dbg() << "Analysis '"+std::string(name_)+"' - finish requested.\n";
-                            Simulator::dbg() << "Finishing sweep @ "+sweeper.progress()+".\n";
+                        // Core invoked $finish, check finish policy
+                        if (sweepFinishPolicy==SweepFinishPolicy::FinishSweep) {
+                            // Finish sweep
+                            exitSweepLoop = true;                        
+                            if (sweepDebug>1) {
+                                Simulator::dbg() << "Analysis '"+std::string(name_)+"' - finish requested.\n";
+                                Simulator::dbg() << "Finishing sweep @ "+sweeper.progress()+".\n";
+                            }
                         }
                         // We just exit the inner loop (stop running the core)
-                        exitLoop = true;
+                        exitCoreLoop = true;
                         break;
                     case CoreState::Stopped:
-                        // Stopping a core stops the analysis (and sweep)
-                        // On resume we continue running this core (loop again).
-                        if (sweepDebug>1) {
-                            Simulator::dbg() << "Analysis '"+std::string(name_)+"' - stop requested.\n";
-                            Simulator::dbg() << "Stopping sweep @ "+sweeper.progress()+".\n";
+                        // Core invoked $stop, check resume policy
+                        if (sweepResumePolicy==SweepResumePolicy::AdvanceToNextPoint) {
+                            // Although the core can be continued we advance to next sweep point
+                            exitCoreLoop = true;
+                        } else {
+                            // Core can be resumed (SweepResumePolicy::ResumeAnalysis)
+                            if (sweepDebug>1) {
+                                Simulator::dbg() << "Analysis '"+std::string(name_)+"' - stop requested.\n";
+                                Simulator::dbg() << "Stopping sweep @ "+sweeper.progress()+".\n";
+                            }
                         }
+                        // Continue on resume
                         co_yield AnalysisState::Stopped;
                         break;
                     default:
@@ -420,7 +438,7 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
                         co_yield AnalysisState::Aborted;
                         break;
                 }
-                if (exitLoop) {
+                if (exitCoreLoop) {
                     break;
                 }
             }
@@ -453,7 +471,7 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
                     storeState(i);
                 }
             }
-        } while (true);
+        } while (!exitSweepLoop);
     } else {
         // No sweep
         advancedSweepIndex = 0;
@@ -550,17 +568,18 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
             coreErrors.clear();
 
             // Single step is both initial and final
-            initialFinalGate(true, true);
+            initialFinalGate(true, AnalysisCore::FinalStepGate::Yes);
             
             // Create coroutine, continue mode off
             auto cc = coreCoroutine(false, coreErrors);
-            while (cc) {
+            while (!cc.done()) {
                 auto state = cc.resume();
                 switch (state) {
                     case CoreState::Aborted:
                         s.set(Status::Analysis, coreErrors.format());
                         s.extend("Analysis '"+std::string(name_)+"' aborted.");
                         co_yield AnalysisState::Aborted;
+                        co_return;
                         break;
                     case CoreState::Finished:
                         if (sweepDebug>1) {
@@ -568,6 +587,7 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
                         }
                         // THis is not a swept analysis - if core finishes, so does the analysis
                         co_yield AnalysisState::Finished;
+                        co_return;
                         break;
                     case CoreState::Stopped:
                         if (sweepDebug>1) {
@@ -578,14 +598,12 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
                     default:
                         s.set(Status::AbortRequested, "Yielded value not supported. Aborting analysis.");
                         co_yield AnalysisState::Aborted;
+                        co_return;
                         break;
                 }
             }
         }
     }
-
-    // If we reach this point the analysis is finished
-    co_yield AnalysisState::Finished;
 }
 
 bool Analysis::start(Status& s) {
@@ -679,25 +697,23 @@ std::tuple<bool, bool> Analysis::run(Status& s) {
     bool can_resume = false;
     while (true) {
         if (coroutine_.done()) {
-            // Coroutine reached its end
-            // This is an internal error because before exit the state must be eiter Aborted or Finished
-            s.set(Status::InternalError, "Internal error. Coroutine exited without yielding Aborted or Finished.");
-            ok = false;
+            // Coroutine reached its end - normal completion, finalize outputs
+            ok = finish(s);
             break;
         }
         auto state = resume();
         if (state==AnalysisState::Aborted) {
             // Aborting analysis
-            // Do not collect status to avoid overwriting what resume() has put there
+            // Do not collect Status in finish() to avoid overwriting what resume() has put there
             finish();
             ok = false;
             break;
         } else if (state==AnalysisState::Finished) {
-            // Finish requested - end the analysis
+            // Finish requested - end the analysis, finalize outputs
             ok = finish(s);
             break;
         } else if (state==AnalysisState::Stopped) {
-            // Stop requested - exit run loop
+            // Stop requested - exit run loop, signal that we can resume
             ok = true;
             can_resume = true;
             break;

@@ -133,7 +133,7 @@ public:
 
     bool rebuild(ErrorConsumer& errors);
     bool initializeOutputs(const std::string& name, ErrorConsumer& errors);
-    bool run(bool continuePrevious, ErrorConsumer& errors);
+    std::tuple<bool, bool, bool> run(bool continuePrevious, ErrorConsumer& errors);
     CoreCoroutine coroutine(bool continuePrevious, ErrorConsumer& errors);
     bool finalizeOutputs(ErrorConsumer& errors);
     bool deleteOutputs(Id name, ErrorConsumer& errors);

@@ -12,7 +12,19 @@
 
 namespace NAMESPACE {
 
-// Default value is Uninitialized
+// Core status values, default value is Uninitialized
+//   Aborted - $fatal
+//   Stopped - $stop
+//   Finished - $finish
+// Any failure outside evaluation is treated as Aborted.
+
+// Homotopy runs to end if no Abort takes place. 
+// Forwards Abort, Finished, Stopped as core's yield value. 
+
+// Resuming from Finished state ends the coroutine. 
+// Before yielding Finished core runs final step. 
+// final_step forwards abort, ignores finish ans stop. 
+
 enum class CoreState { Uninitilized=0, Aborted, Stopped, Finished };
 
 
@@ -149,6 +161,12 @@ public:
     AnalysisCore& operator=(const AnalysisCore&)  = delete;
     AnalysisCore& operator=(      AnalysisCore&&) = delete;
 
+    // Initial step gating is simple. We know in advance if we want initial_step or not. 
+    // Final step gating is not so trivial. If we are finishing a sweep due to $finish
+    // we need to perform the final_step in the core on detecting $finish. 
+    // Therefore we have 3 policies: Yes (always), No (never), OnFinish (only on $finish). 
+    enum class FinalStepGate { No, Yes, OnFinish };
+
     // Common data
     CommonData& commonData() { return commons; };
 
@@ -192,7 +210,10 @@ public:
     bool initializeOutputs(const std::string& name, ErrorConsumer& errors) { return true; };
 
     // Enable/disable initial/final step
-    void initialFinalGate(bool initialEnabled, bool finalEnabled) { initialStep = initialEnabled; finalStep = finalEnabled; };
+    void initialFinalGate(bool initialEnabled, FinalStepGate finalStepPolicy) { 
+        initialStep = initialEnabled; 
+        finalStepGate = finalStepPolicy; 
+    };
 
     // Runs the core
     bool run(bool continuePrevious) { return true; };
@@ -276,8 +297,8 @@ protected:
     size_t savesCount; 
 
     std::vector<CoreStateStorage> coreStates;
-    bool initialStep;
-    bool finalStep;
+    bool initialStep {false};
+    FinalStepGate finalStepGate {FinalStepGate::No};
 };
 
 }

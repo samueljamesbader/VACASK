@@ -38,7 +38,7 @@ static Homotopy* createHomotopy(Circuit& circuit, AnalysisCore& core, Homotopy& 
     }
 }
 
-std::tuple<bool, bool> SourceStepping::run(ErrorConsumer& errors) {
+std::tuple<bool, bool, bool, bool> SourceStepping::run(ErrorConsumer& errors) {
     auto& options = circuit.simulatorOptions().core();
     auto debug = options.homotopy_debug;
     double goodFactor = 0.0;
@@ -50,7 +50,7 @@ std::tuple<bool, bool> SourceStepping::run(ErrorConsumer& errors) {
     
     if (srcsteps<1) {
         // Skip it
-        return std::make_tuple(false, false);
+        return std::make_tuple(false, false, false, false);
     }
 
     // Allocate storage for analysis state
@@ -61,7 +61,7 @@ std::tuple<bool, bool> SourceStepping::run(ErrorConsumer& errors) {
     itCount=0;
     
     // Try solving without gmin stepping at source scale factor = 0.0
-    std::tie(converged, leave, std::ignore, std::ignore) = core.runSolver(continuation, errors);
+    std::tie(converged, leave) = runSolver(continuation, errors);
     if (debug>0) {
         Simulator::dbg() << formatProgress() << ", initial solve " 
             << (converged ? "converged in " : "failed to converge in ")
@@ -76,7 +76,10 @@ std::tuple<bool, bool> SourceStepping::run(ErrorConsumer& errors) {
             if (!homotopy) {
                 continue;
             }
-            std::tie(converged, leave) = homotopy->run(errors);
+            bool hmtpFinish, hmtpStop;
+            std::tie(converged, leave, hmtpFinish, hmtpStop) = homotopy->run(errors);
+            finish_ |= hmtpFinish;
+            stop_ |= hmtpStop;
             if (debug>0) {
                 Simulator::dbg() << formatProgress() << ", " << (converged ? "converged" : "failed to converge") << ".\n";
             }
@@ -108,7 +111,7 @@ std::tuple<bool, bool> SourceStepping::run(ErrorConsumer& errors) {
             // If previous runSolver() converged we can force bypass in first iteration
             // If not, we do not force it. 
             core.commonData().requestForcedBypass = converged && options.nr_contbypass;
-            std::tie(converged, leave, std::ignore, std::ignore) = core.runSolver(continuation, errors);
+            std::tie(converged, leave) = runSolver(continuation, errors);
             itCount++;
             if (debug>0) {
                 Simulator::dbg() << formatProgress() << ", step " << itCount << " " 
@@ -178,7 +181,7 @@ std::tuple<bool, bool> SourceStepping::run(ErrorConsumer& errors) {
     // Deallocate state storage
     core.deallocateStateStorage(1);
 
-    return std::make_tuple(converged, leave);
+    return std::make_tuple(converged, leave, finish_, stop_);
 }
 
 std::string SourceStepping::formatProgress() const {
@@ -195,7 +198,7 @@ Spice3SourceStepping::Spice3SourceStepping(Circuit& circuit, AnalysisCore& core)
     : Homotopy(circuit, core) {
 }
 
-std::tuple<bool, bool> Spice3SourceStepping::run(ErrorConsumer& errors) {
+std::tuple<bool, bool, bool, bool> Spice3SourceStepping::run(ErrorConsumer& errors) {
     auto& options = circuit.simulatorOptions().core();
     auto debug = options.homotopy_debug;
     bool converged = false;
@@ -204,7 +207,7 @@ std::tuple<bool, bool> Spice3SourceStepping::run(ErrorConsumer& errors) {
 
     if (srcsteps<1) {
         // Skip it
-        return std::make_tuple(false, false);
+        return std::make_tuple(false, false, false, false);
     }
 
     // First point without continuation
@@ -226,7 +229,7 @@ std::tuple<bool, bool> Spice3SourceStepping::run(ErrorConsumer& errors) {
         // If previous runSolver() converged we can force bypass in first iteration
         // If not, we do not force it. 
         core.commonData().requestForcedBypass = converged && options.nr_contbypass;
-        std::tie(converged, leave, std::ignore, std::ignore) = core.runSolver(continuation, errors);
+        std::tie(converged, leave) = runSolver(continuation, errors);
         itCount++;
         if (debug>0) {
             Simulator::dbg() << formatProgress() << ", step " << itCount << " " 
@@ -251,7 +254,7 @@ std::tuple<bool, bool> Spice3SourceStepping::run(ErrorConsumer& errors) {
     // Restore source scale factor (in case we exited the loop early)
     core.commonData().sourcescalefactor = 1.0;
 
-    return std::make_tuple(converged, leave);
+    return std::make_tuple(converged, leave, finish_, stop_);
 }
 
 std::string Spice3SourceStepping::formatProgress() const {

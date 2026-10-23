@@ -673,9 +673,7 @@ CoreCoroutine PACCore::coroutine(bool continuePrevious, ErrorConsumer& errors) {
         Simulator::dbg() << "PAC frequency sweep " << (finished ? "completed" : "exited prematurely") << ".\n";
     }
 
-    if (finished) {
-        co_yield CoreState::Finished;
-    } else {
+    if (!finished) {
         errors.push(PacSweepAborted{frequency});
         co_yield CoreState::Aborted;
     }
@@ -688,7 +686,8 @@ bool PACCore::run(bool continuePrevious, ErrorConsumer& errors) {
         if (c.resume()==CoreState::Aborted) {
             ok = false;
             break;
-        };
+        }
+        // Core never yields Finished
     }
     return ok;
 }
