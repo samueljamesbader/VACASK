@@ -99,7 +99,7 @@ public:
     std::tuple<Value::Type,bool> outvarType(ParameterIndex ndx, Status& s=Status::ignore) const override;
     bool getOutvar(ParameterIndex ndx, Value& v, Status& s=Status::ignore) const override; 
     std::tuple<bool, OutputSource> outvarOutputSource(ParameterIndex ndx) const override;
-    virtual std::tuple<bool, bool, bool> setup(Circuit& circuit, CommonData& commons, bool force, DeviceRequests* devReq, Status& s=Status::ignore);
+    virtual std::tuple<bool, bool, bool> setup(Circuit& circuit, CommonData& commons, bool force, bool forceHiddenState, DeviceRequests* devReq, Status& s=Status::ignore);
     virtual bool setStaticTolerances(Circuit& circuit, CommonData& commons, Status& s=Status::ignore);
     void dump(int indent, const Circuit& circuit, std::ostream& os) const override;
 
@@ -129,7 +129,7 @@ public:
     
 
     // Helpers for inlining in device, model, and instance virtual functions
-    std::tuple<bool, bool, bool> setupWrapper(Circuit& circuit, OsdiSimParas& sp, double temp, bool force, DeviceRequests* devReq, Status& s=Status::ignore);
+    std::tuple<bool, bool, bool> setupWrapper(Circuit& circuit, OsdiSimParas& sp, double temp, bool force, bool forceHiddenState, DeviceRequests* devReq, Status& s=Status::ignore);
     bool setStaticTolerancesCore(Circuit& circuit, CommonData& commons, Status& s=Status::ignore);
     bool collapseNodesCore(Circuit& circuit, Status& s);
     bool populateStructuresCore(Circuit& circuit, Status& s=Status::ignore);

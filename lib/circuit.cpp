@@ -987,14 +987,8 @@ bool Circuit::elaborate(
     // Fill commons with current simulator options because setup() needs them. 
     commons.fromOptions(simOptions.core());
 
-    // Initialize hidden state before setup
-    if (!init(true)) {
-        s.set(Status::CreationFailed, "Initial hidden state initialization failed.");
-        tables_.accounting().acctNew.telab += Accounting::wclkDelta(t0);
-        return false;
-    }
-
-    auto [ok, unknownsChanged, sparsityChanged] = setup(commons, true, devReq, s);
+    // Force full setup, force initialization of hidden state
+    auto [ok, unknownsChanged, sparsityChanged] = setup(commons, true, true, devReq, s);
     if (!ok) {
         s.extend("Initial circuit setup failed.");
         tables_.accounting().acctNew.telab += Accounting::wclkDelta(t0);
@@ -1062,12 +1056,12 @@ bool Circuit::elaborate(
     return true;
 }
 
-std::tuple<bool, bool, bool> Circuit::setup(CommonData& commons, bool forceFull, DeviceRequests* devReq, Status& s) {
+std::tuple<bool, bool, bool> Circuit::setup(CommonData& commons, bool forceFull, bool forceHiddenState, DeviceRequests* devReq, Status& s) {
     // Do setup
     bool unknownsChanged = false;
     bool sparsityChanged = false;
     for(auto& dev : devices) {
-        auto [ok, tmpUnknowns, tmpSparsity] = dev->setup(*this, commons, forceFull, devReq, s);
+        auto [ok, tmpUnknowns, tmpSparsity] = dev->setup(*this, commons, forceFull, forceHiddenState, devReq, s);
         unknownsChanged |= tmpUnknowns;
         sparsityChanged |= tmpSparsity;
         if (!ok) {
@@ -1152,19 +1146,6 @@ bool Circuit::accept() {
             continue;
         }
         if (!dev->accept(*this)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool Circuit::init(bool forceFull) {
-    // Initialize hidden state
-    for(auto& dev : devices) {
-        if (!dev->checkFlags(Device::Flags::HiddenState)) {
-            continue;
-        }
-        if (!dev->init(*this, forceFull)) {
             return false;
         }
     }

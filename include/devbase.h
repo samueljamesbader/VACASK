@@ -115,8 +115,9 @@ public:
     size_t instanceCount() const { return instanceCount_; };
 
     // Sets parameter defaults (model, instance), computes node collapsing (instance)
+    // forceHiddenState forces hidden state initialization
     // Return value: ok, unknowns changed, sparsity changed
-    virtual std::tuple<bool, bool, bool> setup(Circuit& cir, CommonData& commons, bool force, DeviceRequests* devReq, Status& s=Status::ignore) { return std::make_tuple(true, false, false); };
+    virtual std::tuple<bool, bool, bool> setup(Circuit& cir, CommonData& commons, bool force, bool forceHiddenState, DeviceRequests* devReq, Status& s=Status::ignore) { return std::make_tuple(true, false, false); };
 
     // Sets static toleranes (all, but those of switch branch equations)
     // By default does nothing
@@ -155,9 +156,6 @@ public:
 
     // Accept the last evaluated solution (commits hidden state)
     virtual bool accept(Circuit& circuit) { return true; };
-
-    // Initialize hidden state
-    virtual bool init(Circuit& circuit, bool force) { return true; };
 
     // Reset hidden state (sets up all instances, restores the state set by analog initial)
     // A change of unknowns or sparsity is an error
@@ -271,7 +269,7 @@ public:
     
     // Sets parameter defaults (model, instance), computes node collapsing (instance)
     // Return value: ok, unknowns changed, sparsity changed
-    virtual std::tuple<bool, bool, bool> setup(Circuit& cir, CommonData& commons, bool force, DeviceRequests* devReq, Status& s=Status::ignore) { return std::make_tuple(true, false, false); };
+    virtual std::tuple<bool, bool, bool> setup(Circuit& cir, CommonData& commons, bool force, bool forceHiddenState, DeviceRequests* devReq, Status& s=Status::ignore) { return std::make_tuple(true, false, false); };
 
     // An instance created with this method is owned by the circuit. 
     // No need to delete it manually, it will get deleted when the circuit is deleted. 
@@ -623,7 +621,7 @@ public:
 
     // Sets parameter defaults, computes node collapsing
     // Return value: ok, unknowns changed, sparsity changed
-    virtual std::tuple<bool, bool, bool> setup(Circuit& cir, CommonData& commons, const SimulatorOptions& opt, CommonData& internals, bool force, Status& s=Status::ignore) { return std::make_tuple(true, false, false); };
+    virtual std::tuple<bool, bool, bool> setup(Circuit& cir, CommonData& commons, const SimulatorOptions& opt, CommonData& internals, bool force, bool forceHiddenState, Status& s=Status::ignore) { return std::make_tuple(true, false, false); };
     
     // Dumps the instance
     virtual void dump(int indent, const Circuit& cir, std::ostream& os) const {};

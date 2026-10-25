@@ -49,7 +49,7 @@ public:
 
     bool operator==(const Device& other) const & override { return dynamic_cast<const BuiltinDevice<ModelParams, InstanceParams, InstanceData>*>(&other)!=nullptr; };
     bool isHierarchical() const override { return false; };
-    std::tuple<bool, bool, bool> setup(Circuit& circuit, CommonData& commons, bool force, DeviceRequests* devReq, Status& s=Status::ignore) override;
+    std::tuple<bool, bool, bool> setup(Circuit& circuit, CommonData& commons, bool force, bool forceHiddenState, DeviceRequests* devReq, Status& s=Status::ignore) override;
     bool setStaticTolerances(Circuit& circuit, CommonData& commons, Status& s=Status::ignore) override;
     bool collapseNodes(Circuit& circuit, Status& s=Status::ignore) override;
     bool populateStructures(Circuit& circuit, Status& s=Status::ignore) override;
@@ -108,7 +108,7 @@ public:
         }
         return std::make_tuple(ok, changed);
     };
-    std::tuple<bool, bool, bool> setup(Circuit& circuit, CommonData& commons, bool force, DeviceRequests* devReq, Status& s=Status::ignore) override;
+    std::tuple<bool, bool, bool> setup(Circuit& circuit, CommonData& commons, bool force, bool forceHiddenState, DeviceRequests* devReq, Status& s=Status::ignore) override;
     Instance* createInstance(Circuit& circuit, Instance* parentInstance, RpnEvaluator& evaluator, Context* externalContext, const PTInstance& parsedInstance, InstantiationData& idata, Status& s=Status::ignore) override;
     void dump(int indent, std::ostream& os) const override;
 
@@ -195,7 +195,7 @@ public:
     std::tuple<Value::Type,bool> outvarType(ParameterIndex ndx, Status& s=Status::ignore) const override { return data.parameterType(ndx, s); };
     bool getOutvar(ParameterIndex ndx, Value& v, Status& s=Status::ignore) const override { return data.getParameter(ndx, v, s); };
     std::tuple<bool, OutputSource> outvarOutputSource(ParameterIndex ndx) const override { return std::make_tuple(false, OutputSource()); };
-    virtual std::tuple<bool, bool, bool> setup(Circuit& circuit, CommonData& commons, bool force, DeviceRequests* devReq, Status& s=Status::ignore);
+    virtual std::tuple<bool, bool, bool> setup(Circuit& circuit, CommonData& commons, bool force, bool forceHiddenState, DeviceRequests* devReq, Status& s=Status::ignore);
     virtual bool setStaticTolerances(Circuit& circuit, CommonData& commons, Status& s=Status::ignore);
     void dump(int indent, const Circuit& circuit, std::ostream& os) const override;
 
@@ -265,7 +265,7 @@ void BuiltinDevice<ModelParams, InstanceParams, InstanceData>::buildInternals() 
 
 template<typename ModelParams, typename InstanceParams, typename InstanceData> 
 std::tuple<bool, bool, bool> BuiltinDevice<ModelParams, InstanceParams, InstanceData>::setup(
-    Circuit& circuit, CommonData& commons, bool force, DeviceRequests* devReq, Status& s
+    Circuit& circuit, CommonData& commons, bool force, bool forceHiddenState, DeviceRequests* devReq, Status& s
 ) {
     using ModelType = BuiltinModel<ModelParams, InstanceParams, InstanceData>;
     bool unknownsChanged = false;
@@ -464,7 +464,7 @@ BuiltinModel<ModelParams, InstanceParams, InstanceData>::BuiltinModel(
 
 template<typename ModelParams, typename InstanceParams, typename InstanceData> 
 std::tuple<bool, bool, bool> BuiltinModel<ModelParams, InstanceParams, InstanceData>::setup(
-    Circuit& circuit, CommonData& commons, bool force, DeviceRequests* devReq, Status& s
+    Circuit& circuit, CommonData& commons, bool force, bool forceHiddenState, DeviceRequests* devReq, Status& s
 ) {
     return setupWrapper(circuit, commons, force, devReq, s);
 }
@@ -657,7 +657,7 @@ bool BuiltinInstance<ModelParams, InstanceParams, InstanceData>::unbindInternalN
 }
 
 template<typename ModelParams, typename InstanceParams, typename InstanceData> 
-std::tuple<bool, bool, bool> BuiltinInstance<ModelParams, InstanceParams, InstanceData>::setup(Circuit& circuit, CommonData& commons, bool force, DeviceRequests* devReq, Status& s) {
+std::tuple<bool, bool, bool> BuiltinInstance<ModelParams, InstanceParams, InstanceData>::setup(Circuit& circuit, CommonData& commons, bool force, bool forceHiddenState, DeviceRequests* devReq, Status& s) {
     return setupWrapper(circuit, commons, force, devReq, s);
 }
 

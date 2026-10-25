@@ -498,11 +498,10 @@ public:
     
     // Drivers
     // Return value: ok, unknowns changed, sparsity changed
-    std::tuple<bool, bool, bool> setup(CommonData& commons, bool forceFull, DeviceRequests* devReq, Status& s=Status::ignore);
+    std::tuple<bool, bool, bool> setup(CommonData& commons, bool forceFull, bool forceHiddenState, DeviceRequests* devReq, Status& s=Status::ignore);
     bool setStaticTolerances(CommonData& commons, Status& s=Status::ignore);
     bool preAnalysis(Status& s=Status::ignore);
     bool accept();
-    bool init(bool forceFull);
     bool reset(CommonData& commons, DeviceRequests* devReq, Status& s=Status::ignore);
     bool nodeOrdering(Status& s=Status::ignore);
     bool bind(

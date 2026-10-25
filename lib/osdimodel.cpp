@@ -170,7 +170,7 @@ std::tuple<bool,bool> OsdiModel::parameterGiven(ParameterIndex ndx, Status& s) c
 }
 
 // Set up this model (virtual method)
-std::tuple<bool, bool, bool> OsdiModel::setup(Circuit& circuit, CommonData& commons, bool force, DeviceRequests* devReq, Status& s) {
+std::tuple<bool, bool, bool> OsdiModel::setup(Circuit& circuit, CommonData& commons, bool force, bool forceHiddenState, DeviceRequests* devReq, Status& s) {
     OsdiSimParas sp;
     auto& opt = circuit.simulatorOptions().core();
     
@@ -180,12 +180,12 @@ std::tuple<bool, bool, bool> OsdiModel::setup(Circuit& circuit, CommonData& comm
     
     OsdiDevice::populateSimParas(sp, opt, commons, dblArray, chrPtrArray);
     // Verilog-A $temperature is in K, convert the value given by options (in C)
-    auto retval = setupWrapper(circuit, sp, opt.temp+273.15, force, devReq, s);
+    auto retval = setupWrapper(circuit, sp, opt.temp+273.15, force, forceHiddenState, devReq, s);
     return retval;
 }
 
 // Set up this model (method used by friends for inlining)
-std::tuple<bool, bool, bool> OsdiModel::setupWrapper(Circuit& circuit, OsdiSimParas& sp, double temp, bool force, DeviceRequests* devReq, Status& s) {
+std::tuple<bool, bool, bool> OsdiModel::setupWrapper(Circuit& circuit, OsdiSimParas& sp, double temp, bool force, bool forceHiddenState, DeviceRequests* devReq, Status& s) {
     auto handle = OsdiCallbackHandle {
         .kind = 1, 
         .name = const_cast<char*>(name().c_str())
@@ -210,7 +210,7 @@ std::tuple<bool, bool, bool> OsdiModel::setupWrapper(Circuit& circuit, OsdiSimPa
     bool unknownsChanged = false;
     bool sparsityChanged = false;
     for(auto it : instances()) {
-        auto [ok, tmpUnknowns, tmpSparsity] = static_cast<OsdiInstance*>(it)->setupWrapper(circuit, sp, temp, forceAllInstances, devReq, s);
+        auto [ok, tmpUnknowns, tmpSparsity] = static_cast<OsdiInstance*>(it)->setupWrapper(circuit, sp, temp, forceAllInstances, forceHiddenState, devReq, s);
         unknownsChanged |= tmpUnknowns;
         sparsityChanged |= tmpSparsity;
         if (!ok) {

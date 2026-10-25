@@ -351,7 +351,7 @@ std::tuple<bool, bool> OsdiDevice::parameterGiven(OsdiFile::OsdiParameterId osdi
     return std::make_tuple(true, flag);
 }
 
-std::tuple<bool, bool, bool> OsdiDevice::setup(Circuit& circuit, CommonData& commons, bool force, DeviceRequests* devReq, Status& s) {
+std::tuple<bool, bool, bool> OsdiDevice::setup(Circuit& circuit, CommonData& commons, bool force, bool forceHiddenState, DeviceRequests* devReq, Status& s) {
     bool unknownsChanged = false;
     bool sparsityChanged = false;
     const auto& opt = circuit.simulatorOptions().core();
@@ -364,7 +364,7 @@ std::tuple<bool, bool, bool> OsdiDevice::setup(Circuit& circuit, CommonData& com
     populateSimParas(sp, opt, commons, dblArray, chrPtrArray);
     for(auto model : models()) {
         // Verilog-A $temperature is in K, convert the value given by options (in C)
-        auto [ok, tmpUnknowns, tmpSparsity] = static_cast<OsdiModel*>(model)->setupWrapper(circuit, sp, opt.temp+273.15, force, devReq, s);
+        auto [ok, tmpUnknowns, tmpSparsity] = static_cast<OsdiModel*>(model)->setupWrapper(circuit, sp, opt.temp+273.15, force, forceHiddenState, devReq, s);
         unknownsChanged |= tmpUnknowns;
         sparsityChanged |= tmpSparsity;
         if (!ok) {
@@ -583,20 +583,6 @@ bool OsdiDevice::accept(Circuit& circuit) {
     return true;
 }
 
-bool OsdiDevice::init(Circuit& circuit, bool force) {
-    // Called only if device has hidden state (see Circuit::init())
-    for(auto model : models()) {
-        auto coreMod = static_cast<OsdiModel*>(model)->core();
-        for(auto instance : model->instances()) {
-            if (force || instance->checkFlags(Instance::Flags::NeedsInit)) {
-                descriptor_->init_hidden(static_cast<OsdiInstance*>(instance)->core(), coreMod);
-                instance->clearFlags(Instance::Flags::NeedsInit);
-            }
-        }
-    }
-    return true;
-}
-
 bool OsdiDevice::reset(Circuit& circuit, CommonData& commons, DeviceRequests* devReq, Status& s) {
     // Called only if device has hidden state (see Circuit::reset())
     const auto& opt = circuit.simulatorOptions().core();
@@ -609,8 +595,8 @@ bool OsdiDevice::reset(Circuit& circuit, CommonData& commons, DeviceRequests* de
     populateSimParas(sp, opt, commons, dblArray, chrPtrArray);
     for(auto model : models()) {
         for(auto instance : model->instances()) {
-            // Force instance setup, Verilog-A $temperature is in K, convert the value given by options (in C)
-            auto [ok, unknownsChanged, sparsityChanged] = static_cast<OsdiInstance*>(instance)->setupWrapper(circuit, sp, opt.temp+273.15, true, devReq, s);
+            // Force instance setup and hidden state init, Verilog-A $temperature is in K, convert the value given by options (in C)
+            auto [ok, unknownsChanged, sparsityChanged] = static_cast<OsdiInstance*>(instance)->setupWrapper(circuit, sp, opt.temp+273.15, true, true, devReq, s);
             if (!ok) {
                 return false;
             }

@@ -40,7 +40,7 @@ public:
     std::tuple<bool, bool> setParameter(ParameterIndex ndx, const Value& v, Status& s=Status::ignore) override;
     virtual std::tuple<bool,bool> parameterGiven(ParameterIndex ndx, Status& s=Status::ignore) const;
 
-    std::tuple<bool, bool, bool> setup(Circuit& circuit, CommonData& commons, bool force, DeviceRequests* devReq, Status& s=Status::ignore) override;
+    std::tuple<bool, bool, bool> setup(Circuit& circuit, CommonData& commons, bool force, bool forceHiddenState, DeviceRequests* devReq, Status& s=Status::ignore) override;
     Instance* createInstance(Circuit& circuit, Instance* parentInstance, RpnEvaluator& evaluator, Context* externalContext, const PTInstance& parsedInstance, InstantiationData& idata, Status& s=Status::ignore) override;
     void dump(int indent, std::ostream& os) const override;
 
@@ -53,7 +53,7 @@ public:
     const void* core() const { return core_; };
     
     // Helpers for inlining in model and instance virtual functions
-    std::tuple<bool, bool, bool> setupWrapper(Circuit& circuit, OsdiSimParas& sp, double temp,  bool force, DeviceRequests* devReq, Status& s=Status::ignore);
+    std::tuple<bool, bool, bool> setupWrapper(Circuit& circuit, OsdiSimParas& sp, double temp,  bool force, bool hiddenforceHiddenStateState, DeviceRequests* devReq, Status& s=Status::ignore);
     
 private:
     void* core_;

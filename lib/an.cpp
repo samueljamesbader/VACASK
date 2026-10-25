@@ -234,12 +234,6 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
         // Variable indicating that the outputs are bound
         bool outputsBound = false;
 
-        // Initialize hidden state before sweep
-        if (circuit.checkFlags(Circuit::Flags::HiddenState) && !circuit.init(true)) {
-            s.set(Status::Analysis, "Hidden state initialization failed.");
-            co_yield AnalysisState::Aborted;
-        }
-
         // Main sweep loop
         bool haveStoredState = false;
         bool firstPoint = true;
@@ -501,16 +495,12 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
         }
 
         // Initialize and reset hidden state before analysis
-        if (circuit.checkFlags(Circuit::Flags::HiddenState) && !circuit.init(true)) {
-            s.set(Status::Analysis, "Hidden state initialization failed.");
-            co_yield AnalysisState::Aborted;
-        }
         // TODO: handle devReq (Abort, Finish, Stop) requested by analog initial
         if (circuit.checkFlags(Circuit::Flags::HiddenState) && !circuit.reset(commons, nullptr, s)) {
             s.extend("Hidden state reset failed.");
             co_yield AnalysisState::Aborted;
         }
-
+        
         // Do not allow analysis to use forced bypass
         commons.allowContinueStateBypass = false;
 
