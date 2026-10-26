@@ -13,10 +13,12 @@ OperatingPoint::OperatingPoint(Id name, Circuit& circuit, PTAnalysis& ptAnalysis
     : Analysis(name, circuit, ptAnalysis),
       core(*this, params.core(), circuit, commons, jac, solution, states, delayLines_, delayBindings_) {
     // Change sweep finish and resume policy
-    // $finish finishes sweep (sweep of OP is a DC sweep, $finish means we want to stop sweeping)
-    sweepFinishPolicy = SweepFinishPolicy::FinishSweep;
-    // %stop pauses sweep. OP is completed, CoreStatus::Stopped just signals a $stop
-    sweepResumePolicy = SweepResumePolicy::AdvanceToNextPoint;
+    // $finish finishes innermost sweep
+    sweepFinishPolicy = SweepFinishPolicy::FinishInnermostSweep;
+    // %stop pauses sweep. This really does not matter because $stop stops the analysis after OP is complete. 
+    sweepStopPolicy = SweepStopPolicy::StopBeforeNextPoint;
+    // Hidden state is reset at the beginning of each innermost sweep
+    sweepHiddenStateResetPolicy = SweepHiddenStateResetPolicy::ResetAtInnermostSweep;
 };
 
 Analysis* OperatingPoint::create(PTAnalysis& ptAnalysis, Circuit& circuit, Status& s) {

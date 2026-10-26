@@ -74,15 +74,23 @@ typedef Generator<AnalysisState> AnalysisCoroutine;
 // Generic analysis
 class Analysis : public OutputDescriptorResolver {
 public:
-    // CoreStatus::Stopped always stops sweep, policy determines what resume does
-    enum class SweepResumePolicy { 
-        ResumeAnalysis,    // Resumes with stopped analysis
-        AdvanceToNextPoint // Advances sweep to next point
+    // CoreStatus::Stopped always stops sweep, policy determines where it stops
+    enum class SweepStopPolicy { 
+        StopInAnalysis,     // Stop in analysis where $stop was called
+        StopBeforeNextPoint // Stop before the nextsweep point
     };
     // CoreStatus::Finished always finishes swept analysis, policy determines how sweep handles it
     enum class SweepFinishPolicy { 
-        FinishSweep,       // Finishes sweep
-        AdvanceToNextPoint // Advances to next point
+        FinishOutermostSweep, // Finishes sweep
+        FinishInnermostSweep, // Finishes innermost sweep
+        AdvanceToNextPoint    // Advances to next point
+    };
+    // Hidden state reset policy, also policy for running initial/final step
+    // Initial/final step are run at beginning/end of each point/innermost sweep/outermost sweep
+    enum class SweepHiddenStateResetPolicy {
+        ResetAtPoint,          // Reset at each sweep point
+        ResetAtInnermostSweep, // Reset at the beginning of each innermost sweep
+        ResetAtOutermostSweep  // Reset at the beginning of each outermost sweep
     };
 
     typedef Analysis* (*AnalysisFactory)(PTAnalysis& ptAnalysis, Circuit& circuit, Status& s);
@@ -202,8 +210,9 @@ protected:
     ParameterSweeper sweeper;
     IStruct<SimulatorOptions> originalSimOptions;
     PTAnalysis& ptAnalysis;
-    SweepResumePolicy sweepResumePolicy {SweepResumePolicy::ResumeAnalysis};
+    SweepStopPolicy sweepStopPolicy {SweepStopPolicy::StopInAnalysis};
     SweepFinishPolicy sweepFinishPolicy {SweepFinishPolicy::AdvanceToNextPoint};
+    SweepHiddenStateResetPolicy sweepHiddenStateResetPolicy {SweepHiddenStateResetPolicy::ResetAtPoint};
     
     // Analysis::run() steps:
 

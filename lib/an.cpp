@@ -236,7 +236,6 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
 
         // Main sweep loop
         bool haveStoredState = false;
-        bool firstPoint = true;
         // Initially the outermost sweep index increases
         advancedSweepIndex = 0;
         bool exitSweepLoop = false;
@@ -272,14 +271,27 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
                     co_yield AnalysisState::Aborted;
                 }
             }
-
-            // Reset hidden state before sweep point
-            // TODO: handle devReq (Abort, Finish, Stop) requested by analog initial
-            if (circuit.checkFlags(Circuit::Flags::HiddenState) && !circuit.reset(commons, nullptr, s)) {
-                s.extend("Hidden state reset failed.");
-                co_yield AnalysisState::Aborted;
+            
+            // Reset hidden state
+            if (circuit.checkFlags(Circuit::Flags::HiddenState) && (
+                    (sweepHiddenStateResetPolicy==SweepHiddenStateResetPolicy::ResetAtPoint) ||
+                    (
+                        sweepHiddenStateResetPolicy==SweepHiddenStateResetPolicy::ResetAtInnermostSweep &&
+                        sweeper.firstInnermostPoint()
+                    ) ||
+                    (
+                        sweepHiddenStateResetPolicy==SweepHiddenStateResetPolicy::ResetAtOutermostSweep &&
+                        sweeper.firstPoint()
+                    )
+                )
+            ) {
+                // TODO: handle devReq (Abort, Finish, Stop) requested by analog initial
+                if (!circuit.reset(commons, nullptr, s)) {
+                    s.extend("Hidden state reset failed.");
+                    co_yield AnalysisState::Aborted;
+                }
             }
-
+            
             // Do not allow analysis to use forced bypass by default
             commons.allowContinueStateBypass = false;
 
@@ -333,7 +345,7 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
                 // If there was no topology change or core rebuild
                 // and this is not the first point of the innermost sweep 
                 // we allow the analysis to force the bypass of the first NR iteration
-                // because the circuti state is the same as after the last computed 
+                // because the circuit state is the same as after the last computed 
                 // NR iteration. The analysis decides on its own 
                 // if it is going to force the bypass or not. Operating point 
                 // analysis and all small-signal analyses allow the bypass
@@ -353,17 +365,33 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
             }
 
             // Set initial/final step gating
-            // At the last point the final step is performed, at other points
-            // only if $finish ends the sweep
+            bool initialGate = false;
             auto finalGate = AnalysisCore::FinalStepGate::No;
-            if (sweeper.lastPoint()) {
+            if (sweepHiddenStateResetPolicy==SweepHiddenStateResetPolicy::ResetAtPoint) {
+                initialGate = true;
                 finalGate = AnalysisCore::FinalStepGate::Yes;
-            } else if (sweepFinishPolicy==SweepFinishPolicy::FinishSweep) {
-                finalGate = AnalysisCore::FinalStepGate::OnFinish;
+            } else if (sweepHiddenStateResetPolicy==SweepHiddenStateResetPolicy::ResetAtInnermostSweep) {
+                if (sweeper.innermostSweepPosition()==0) {
+                    initialGate = true;
+                }
+                if (sweeper.lastInnermostPoint()) {
+                    finalGate = AnalysisCore::FinalStepGate::Yes;
+                } else {
+                    finalGate = AnalysisCore::FinalStepGate::OnFinish;
+                }
+            } else {
+                // SweepHiddenStateResetPolicy::ResetAtOutermostSweep
+                if (sweeper.firstPoint()) {
+                    initialGate = true;
+                }
+                if (sweeper.lastPoint()) {
+                    finalGate = AnalysisCore::FinalStepGate::Yes;
+                } else {
+                    finalGate = AnalysisCore::FinalStepGate::OnFinish;
+                }
             }
-            initialFinalGate(firstPoint, finalGate);
-            firstPoint = false;
-
+            initialFinalGate(initialGate, finalGate);
+            
             // Restore analysis state of the sweep whose index increased 
             // during the last call to advance()
             // We do a restore even after system change because the names of solution components 
@@ -387,6 +415,7 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
 
             // Create coroutine, continue mode on if state has been restored
             auto cc = coreCoroutine(restoredState, coreErrors);
+            bool stopBeforeNextPoint = false;
             while (!cc.done()) {
                 bool exitCoreLoop = false;
                 auto state = cc.resume();
@@ -400,31 +429,41 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
                         break;
                     case CoreState::Finished:
                         // Core invoked $finish, check finish policy
-                        if (sweepFinishPolicy==SweepFinishPolicy::FinishSweep) {
+                        if (sweepFinishPolicy==SweepFinishPolicy::FinishOutermostSweep) {
                             // Finish sweep
-                            exitSweepLoop = true;                        
+                            exitSweepLoop = true;
                             if (sweepDebug>1) {
                                 Simulator::dbg() << "Analysis '"+std::string(name_)+"' - finish requested.\n";
                                 Simulator::dbg() << "Finishing sweep @ "+sweeper.progress()+".\n";
                             }
+                        } else if (sweepFinishPolicy==SweepFinishPolicy::FinishInnermostSweep) {
+                            // Exit innermost sweep
+                            auto skipped = sweeper.advanceToLastInnermostPoint();
+                            if (sweepDebug>1) {
+                                Simulator::dbg() << "Analysis '"+std::string(name_)+"' - finish requested.\n";
+                                Simulator::dbg() << "Ending innermost sweep, skipping "+std::to_string(skipped)+" point(s).\n";
+                            }
+                        } else {
+                            // SweepFinishPolicy::AdvanceToNextPoint
+                            // Do nothing
                         }
-                        // We just exit the inner loop (stop running the core)
+                        // Exit the core loop (stop running the core)
                         exitCoreLoop = true;
                         break;
                     case CoreState::Stopped:
                         // Core invoked $stop, check resume policy
-                        if (sweepResumePolicy==SweepResumePolicy::AdvanceToNextPoint) {
-                            // Although the core can be continued we advance to next sweep point
-                            exitCoreLoop = true;
+                        if (sweepStopPolicy==SweepStopPolicy::StopBeforeNextPoint) {
+                            // Stop once this sweep point is complete
+                            stopBeforeNextPoint = true;
                         } else {
-                            // Core can be resumed (SweepResumePolicy::ResumeAnalysis)
+                            // Stop in the middle of analysis (SweepStopPolicy::StopBeforeNextPoint)
                             if (sweepDebug>1) {
                                 Simulator::dbg() << "Analysis '"+std::string(name_)+"' - stop requested.\n";
                                 Simulator::dbg() << "Stopping sweep @ "+sweeper.progress()+".\n";
                             }
+                            co_yield AnalysisState::Stopped;
+                            // Continue on resume
                         }
-                        // Continue on resume
-                        co_yield AnalysisState::Stopped;
                         break;
                     default:
                         // Any other state we don't know aborts the analysis
@@ -435,6 +474,15 @@ AnalysisCoroutine Analysis::coroutine(Status& s) {
                 if (exitCoreLoop) {
                     break;
                 }
+            }
+
+            if (stopBeforeNextPoint) {
+                if (sweepDebug>1) {
+                    Simulator::dbg() << "Analysis '"+std::string(name_)+"' - stop requested.\n";
+                    Simulator::dbg() << "Stopping before next sweep point @ "+sweeper.progress()+".\n";
+                }
+                co_yield AnalysisState::Stopped;
+                // Continue on resume
             }
 
             // Advance sweeper

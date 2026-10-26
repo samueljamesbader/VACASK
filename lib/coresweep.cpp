@@ -44,6 +44,15 @@ bool ScalarSweep::lastPoint() const {
     return at_==end-1;
 }
 
+Int ScalarSweep::advanceToLastPoint() {
+    if (at_>=end-1) {
+        return 0;
+    }
+    auto skipped = end-1-at_;
+    at_ = end-1;
+    return skipped;
+}
+
 std::string ScalarSweep::progress() const {
     return std::to_string(at_+1)+"/"+std::to_string(end);
 }
@@ -515,6 +524,10 @@ std::tuple<bool, Int> ParameterSweeper::advance() {
     return std::make_tuple(true, 0);
 }
 
+bool ParameterSweeper::firstPoint() const {
+    return sweepPos==0;
+}
+
 bool ParameterSweeper::lastPoint() const {
     for(auto& it : scalarSweeps) {
         if (!it.lastPoint()) {
@@ -522,6 +535,26 @@ bool ParameterSweeper::lastPoint() const {
         }
     }
     return true;
+}
+
+bool ParameterSweeper::lastInnermostPoint() const {
+    // No sweeps means a single point
+    return scalarSweeps.empty() || scalarSweeps.back().lastPoint();
+}
+
+bool ParameterSweeper::firstInnermostPoint() const {
+    return scalarSweeps.empty() || scalarSweeps.back().at()==0;
+}
+
+Int ParameterSweeper::advanceToLastInnermostPoint() {
+    if (scalarSweeps.empty()) {
+        return 0;
+    }
+    auto skipped = scalarSweeps.back().advanceToLastPoint();
+    // Skipped points count as done for progress monitoring
+    sweepPos += skipped;
+    setProgress(sweepPos, sweepPos);
+    return skipped;
 }
 
 std::string ParameterSweeper::progress() const {

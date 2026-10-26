@@ -267,6 +267,9 @@ public:
     // Returns true if at the last point of the sweep
     bool lastPoint() const;
 
+    // Advance index to the last point, returns number of skipped points
+    Int advanceToLastPoint();
+
     // Computes the sweep value
     bool compute(Value& v, ErrorConsumer& errors) const;
 
@@ -389,11 +392,27 @@ public:
     // Advance, return value: sweep done, index of sweep that was incremented (resets do not count)
     std::tuple<bool, Int> advance();
 
+    // Returns true if all scalar sweeps are at their first point
+    bool firstPoint() const;
+
     // Returns true if all scalar sweeps are at their last point
     bool lastPoint() const;
 
+    // Returns true if the innermost sweep is at its first point
+    bool firstInnermostPoint() const;
+
+    // Returns true if innermost sweep is at its last point
+    bool lastInnermostPoint() const;
+
+    // Advances to the last innermost point so advance() will move on to the next point in the enclosing sweep
+    // Returns true if any points were skipped
+    Int advanceToLastInnermostPoint();
+
     // Position of the innermost sweep
     Int innermostSweepPosition() const { return scalarSweeps.back().at(); }; 
+
+    // Position of the outermnost sweep
+    Int outermostSweepPosition() const { return scalarSweeps[0].at(); }; 
 
     // Format progress
     std::string progress() const;
