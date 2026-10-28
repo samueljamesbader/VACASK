@@ -414,6 +414,7 @@ std::tuple<bool, bool, bool, bool> OperatingPointCore::runSolver(bool continuePr
 std::tuple<bool, bool, bool> OperatingPointCore::evaluate(bool atNodeset, ErrorConsumer& errors) {
     // Set time to 0
     nrSolver.evalSetup().time = 0.0;
+    nrSolver.evalSetup().dt = 0.0;
 
     // Initial step gating
     nrSolver.evalSetup().initialStep = initialStep;
@@ -481,6 +482,7 @@ std::tuple<bool, bool> OperatingPointCore::finalEvaluation(ErrorConsumer& errors
     // Copy of solver's evaluator setup, evaluate only (no Jacobian, no RHS, nothing loaded)
     auto es = nrSolver.evalSetup();
     es.time = 0.0;
+    es.dt = 0.0;
     es.initialStep = false;
     es.finalStep = true;
     es.nodesetEnabled = false;
@@ -555,6 +557,7 @@ CoreCoroutine OperatingPointCore::coroutine(bool continuePrevious, ErrorConsumer
 
     // Set time to 0
     nrSolver.evalSetup().time = 0.0;
+    nrSolver.evalSetup().dt = 0.0;
 
     // Initial step gating based on what is stored in core's flags
     nrSolver.evalSetup().initialStep = initialStep;

@@ -444,6 +444,10 @@ bool HBNRSolver::evaluate(bool continuePrevious, ErrorConsumer& errors) {
         evalSetup_.time = timepoints[k];
         loadSetup_.jacobianLoadOffset = k;
 
+        // Set timestep to 0 (just in case)
+        // We should never need it beacuse users of dt are not allowed in HB
+        evalSetup_.dt = 0;
+
         // For k-th timepoint (t_k) load 
         // - resistive and reactive Jacobian at t_k with offset i, 
         // - resistive residuals for all equations at t_k

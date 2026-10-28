@@ -647,7 +647,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
 
     // Final step evaluation before finishing, if enabled and any instance needs it
     // finish is true if the analysis ends because $finish was requested
-    auto finalStepOk = [&](bool finish) {
+    auto finalStepOk = [&](double t, double dt, bool finish) {
         if (!(
                 (finalStepGate==FinalStepGate::Yes) ||
                 (finalStepGate==FinalStepGate::OnFinish && finish)
@@ -656,7 +656,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         ) {
             return true;
         }
-        auto [ok, aborted] = finalEvaluation(errors);
+        auto [ok, aborted] = finalEvaluation(t, dt, errors);
         return ok && !aborted;
     };
 
@@ -904,6 +904,8 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     // do not match. 
     tk = 0.0; 
     nrSolver.evalSetup().time = tk;
+    // At t=0 dt=0
+    nrSolver.evalSetup().dt = 0.0;
     // Initial step gating. Transient solver runs for t>0, so it never invokes initial step
     nrSolver.evalSetup().initialStep = false;
     nPoints = 0;
@@ -1093,6 +1095,36 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         co_return;
     }
 
+    // Check for Stop/Finish at t=0 
+    // In OP IC mode check opCore_ and esInit
+    // In UIC IC mode check only esInit
+    bool stopFlag = false;
+    bool finishFlag = false;
+    // Collect finish/stop from op analysis
+    if (params.icmode==icmodeOp) {
+        finishFlag |= opCore_.solver().evalSetup().data.requests.finish;
+        stopFlag |= opCore_.solver().evalSetup().data.requests.stop;
+    }
+    // Or with finish/stop from evaluation (reactive residual)
+    finishFlag |= esInit.data.requests.finish;
+    stopFlag |= esInit.data.requests.stop;
+    if (debug>1) {
+        if (finishFlag) {
+            Simulator::dbg() << "Finish requested during transient analysis initialization.\n";
+        }
+        if (stopFlag) {
+            Simulator::dbg() << "Stop requested during transient analysis initialization.\n";
+        }
+    }
+    // Handle final step if finish requested or tstop=0
+    if (finishFlag || params.stop<=0) {
+        if (!finalStepOk(0, 0, finishFlag)) {
+            // Abort on error in final step
+            co_yield CoreState::Aborted;
+            co_return;
+        }
+    }
+
     // Accept point at t=0 in devices
     if (!circuit.accept()) {
         co_yield CoreState::Aborted;
@@ -1105,6 +1137,27 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         co_yield CoreState::Aborted;
         co_return;
     }
+
+    // Handle stop request
+    if (stopFlag) {
+        co_yield CoreState::Stopped;
+    }
+
+    // Handle finish and params.stop<=0
+    if (finishFlag || params.stop<=0) {
+        finished = true;
+        if (finishFlag) {
+            if (debug) {
+                Simulator::dbg() << "Ending transient analysis on request.\n";
+            }
+            co_yield CoreState::Finished;
+        } else {
+            if (debug) {
+                Simulator::dbg() << "Transient analysis finished.\n";
+            }
+        }
+        co_return;
+    } 
     
     // First buildNoiseResidual() call just prepares flicker noise coefficients
     // Noise samples are all 0 so the generated residual contribution would also be 0. 
@@ -1113,39 +1166,6 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             co_yield CoreState::Aborted;
             co_return;
         }
-    }
-
-    // Check for Stop/Finish at t=0 
-    // In OP IC mode check opCore_ and esInit
-    // In UIC IC mode check only esInit
-    bool stopFlag = false;
-    bool finishFlag = false;
-    if (params.icmode==icmodeOp) {
-        finishFlag |= opCore_.solver().evalSetup().data.requests.finish;
-        stopFlag |= opCore_.solver().evalSetup().data.requests.stop;
-    }
-    finishFlag |= esInit.data.requests.finish;
-    stopFlag |= esInit.data.requests.stop;
-    if (finishFlag) {
-        if (!finalStepOk(true)) {
-            co_yield CoreState::Aborted;
-            co_return;
-        }
-        co_yield CoreState::Finished;
-        co_return;
-    } else if (stopFlag) {
-        co_yield CoreState::Stopped;
-    }
-
-    // tstop=0, exit now
-    if (params.stop<=0) {
-        if (debug) {
-            Simulator::dbg() << "Transient analysis finished.\n";
-        }
-        if (!finalStepOk(false)) {
-            co_yield CoreState::Aborted;
-        }
-        co_return;
     }
 
     // Clear Converged, Bypassed, and HasDeviceHistory flags
@@ -1278,9 +1298,10 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         nrSolver.resetMaxima();
     }
     
-    while (true) {
+    while (!finished) {
         // NR will be applied at tSolve
         nrSolver.evalSetup().time = tSolve;
+        nrSolver.evalSetup().dt = hk;
         
         if (debug>1) {
             ss.str(""); ss << tSolve;
@@ -1932,6 +1953,19 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             
             setProgress(tSolve, tSolve);
 
+            // Check if we are done
+            if (
+                tSolve-params.stop>=-timeRelativeTolerance*params.stop ||
+                nrSolver.evalSetup().data.requests.finish
+            ) {
+                // Perform final step
+                if (!finalStepOk(tSolve, hk, nrSolver.evalSetup().data.requests.finish)) {
+                    co_yield CoreState::Aborted;
+                    co_return;
+                }
+                finished = true;
+            }
+
             // Accept point in devices
             if (!circuit.accept()) {
                 co_yield CoreState::Aborted;
@@ -1971,10 +2005,27 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             // Advance time
             tk = tSolve;
 
-            // Check if we are done
-            if (tSolve-params.stop>=-timeRelativeTolerance*params.stop) {
-                // Reached stop time, mark analysis as finished
-                finished = true;
+            // Verilog-AMS LRM states that Finish and Stop should be taken into account
+            // at converged iterations (we assume that this means accepted timepoints in transient analysis). 
+            
+            // Handle stop
+            if (nrSolver.evalSetup().data.requests.stop) {
+                if (debug) {
+                    Simulator::dbg() << "Stopping analysis on request.\n";
+                }
+                co_yield CoreState::Stopped;
+            }
+
+            // Exit
+            if (finished) {
+                // Handle finish
+                if (nrSolver.evalSetup().data.requests.finish) {
+                    if (debug) {
+                        Simulator::dbg() << "Ending analysis on request.\n";
+                    }
+                    co_yield CoreState::Finished;
+                    co_return;
+                }
                 break;
             }
 
@@ -1987,27 +2038,6 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
                 }
             }
 
-            // Check Finish and Stop
-            // Verilog-AMS LRM states that Finish and Stop should be taken into account
-            // at converged iterations (we assume that this means accepted timepoints in transient analysis). 
-            if (nrSolver.evalSetup().data.requests.finish) {
-                if (debug) {
-                    Simulator::dbg() << "Finishing analysis on request.\n";
-                }
-                finished = true;
-                if (!finalStepOk(true)) {
-                    co_yield CoreState::Aborted;
-                    co_return;
-                }
-                co_yield CoreState::Finished;
-                co_return;
-            } else if (nrSolver.evalSetup().data.requests.stop) {
-                if (debug) {
-                    Simulator::dbg() << "Stoppings analysis on request.\n";
-                }
-                co_yield CoreState::Stopped;
-            }
-            
             // Advance history so that t_{k+1} (slot 0) becomes t_k (slot 1)
             solution.advance();
             states.advance();
@@ -2053,22 +2083,18 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     } // while
 
     if (debug) {
-        if (tSolve>=params.stop) {
+        if (finished) {
             Simulator::dbg() << "Transient analysis finished.\n";
         }
     }
-
-    if (!finalStepOk(false)) {
-        co_yield CoreState::Aborted;
-        co_return;
-    }
 }
 
-std::tuple<bool, bool> TranCore::finalEvaluation(ErrorConsumer& errors) {
+std::tuple<bool, bool> TranCore::finalEvaluation(double t, double dt, ErrorConsumer& errors) {
     // Copy of solver's evaluator setup, evaluate only (no Jacobian, no RHS, nothing loaded,
     // no state stored, no integration)
     auto es = nrSolver.evalSetup();
-    es.time = tk;
+    es.time = t;
+    es.dt = dt;
     es.initialStep = false;
     es.finalStep = true;
     es.nodesetEnabled = false;

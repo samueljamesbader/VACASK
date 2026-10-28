@@ -175,9 +175,9 @@ public:
     bool finalizeOutputs(ErrorConsumer& errors);
     bool deleteOutputs(Id name, ErrorConsumer& errors);
 
-    // One evaluation at the last accepted solution with final step enabled and initial step disabled
+    // One evaluation at the solution being accepted (time t, timestep dt) with final step enabled and initial step disabled
     // Returns (ok, aborted)
-    std::tuple<bool, bool> finalEvaluation(ErrorConsumer& errors);
+    std::tuple<bool, bool> finalEvaluation(double t, double dt, ErrorConsumer& errors);
 
     void dump(std::ostream& os) const;
 

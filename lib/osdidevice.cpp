@@ -452,6 +452,7 @@ bool OsdiDevice::evalAndLoad(Circuit& circuit, CommonData& commons, EvalSetup* e
     if (evalSetup) {
         populateSimParas(simInfo.paras, opt, commons, dblArray, chrPtrArray);
         simInfo.abstime = evalSetup->time;
+        simInfo.dt = evalSetup->dt;
         simInfo.prev_solve = evalSetup->oldSolution;
 
         simInfo.flags = 0;

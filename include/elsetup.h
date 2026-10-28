@@ -189,9 +189,12 @@ typedef struct EvalSetup {
     // Results are written to states or dummyStates only if not nullptr
     IntegratorCoeffs* integCoeffs {};
     
-    // Former members of CommonData
+    // Current time
     double time {0};
 
+    // Current timestep that got us to time
+    double dt {0};
+    
     // Convergence check
     // Check reactive residual and Jacobian for convergence
     bool checkReactiveConvergece {};
