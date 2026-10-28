@@ -1,0 +1,109 @@
+Slew rate limiting with slew()
+
+// slew(x, rate) limits the rate of change of its output to rate in both
+// directions. slew(x, rpos, rneg) limits the rising rate to rpos and the
+// falling rate to rneg (rneg<0).
+//
+// The output of slew() is a hidden state. In every timestep it moves from
+// its value at the last accepted timepoint towards x by at most rate*dt
+// where dt is the timestep. At t=0 there is no limiting and the output
+// equals x. OpenVAF implements slew() this way only when the -s option is
+// given (passed via the cmdline parameter of the load directive). Without
+// -s slew(x, ...) returns x.
+//
+// The input is a pulse from 0V to 1V with 1us edges. Instance x1 limits
+// both edges to 1V/ms so that each edge takes 1ms. Instance x2 limits the
+// rising edge to 2V/ms (0.5ms) and the falling edge to 0.5V/ms (2ms).
+//
+// The same limiters are also driven by a 500Hz sine with 1V amplitude.
+// Its maximal slope is 2*pi*500Hz*1V=3.14V/ms. Instance x3 limits both
+// slopes to 2.7V/ms which is only slightly below that so only the steepest
+// part of the sine around zero crossings is limited, while the top of the
+// sine stays unchanged. Instance x4 limits only the falling slope
+// (rising limit 4V/ms is never reached). Its falling limit 1.5V/ms is so
+// low that the output does not reach the negative peak (-1V) before the
+// sine starts rising again. The output turns at about -0.74V.
+
+ground 0
+
+load "slewer.va" cmdline=["-s"]
+
+model vsrc vsource
+model slewsym slewsym
+model slewasym slewasym
+
+vin (in 0) vsrc type="pulse" val0=0 val1=1 delay=0.5m rise=1u fall=1u width=2m
+x1 (in sym) slewsym rate=1k
+x2 (in asym) slewasym rpos=2k rneg=-0.5k
+
+vsin (sin 0) vsrc type="sine" sinedc=0 ampl=1 freq=500
+x3 (sin sinsym) slewsym rate=2.7k
+x4 (sin sinasym) slewasym rpos=4k rneg=-1.5k
+
+control
+  analysis tran1 tran stop=5m step=10u maxstep=10u
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "slewer.va" <<<FILE
+`include "disciplines.vams"
+
+// Symmetric slew rate limiter
+module slewsym(in, out);
+    input in;
+    output out;
+    electrical in, out;
+
+    (*type="instance"*) parameter real rate = 1 from (0:inf);
+
+    analog begin
+        V(out) <+ slew(V(in), rate);
+    end
+endmodule
+
+// Asymmetric slew rate limiter
+module slewasym(in, out);
+    input in;
+    output out;
+    electrical in, out;
+
+    (*type="instance"*) parameter real rpos = 1 from (0:inf);
+    (*type="instance"*) parameter real rneg = -1 from (-inf:0);
+
+    analog begin
+        V(out) <+ slew(V(in), rpos, rneg);
+    end
+endmodule
+>>>FILE
+
+embed "runme.py" <<<FILE
+from vacask.rawfile import rawread
+import numpy as np
+import matplotlib.pyplot as plt
+
+tran1 = rawread('tran1.raw').get()
+t = tran1['time']
+
+for name in ['sym', 'asym', 'sinsym', 'sinasym']:
+    slope = np.diff(tran1[name])/np.diff(t)
+    print(name, "max rising slope =", slope.max(), "V/s, max falling slope =", slope.min(), "V/s")
+
+fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True)
+fig.suptitle('Slew rate limiting')
+ax1.plot(t*1e3, tran1['in'], label='in')
+ax1.plot(t*1e3, tran1['sym'], label='slew(x, 1k)')
+ax1.plot(t*1e3, tran1['asym'], label='slew(x, 2k, -0.5k)')
+ax1.set_ylabel('[V]')
+ax1.legend(loc='upper right')
+ax1.grid(True)
+ax2.plot(t*1e3, tran1['sin'], label='sin')
+ax2.plot(t*1e3, tran1['sinsym'], label='slew(x, 2.7k)')
+ax2.plot(t*1e3, tran1['sinasym'], label='slew(x, 4k, -1.5k)')
+ax2.set_xlabel('time [ms]')
+ax2.set_ylabel('[V]')
+ax2.legend(loc='upper right')
+ax2.grid(True)
+fig.tight_layout()
+plt.show()
+>>>FILE
