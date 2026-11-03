@@ -573,15 +573,27 @@ bool OsdiDevice::evalAndLoad(Circuit& circuit, CommonData& commons, EvalSetup* e
     return true;
 }
 
-bool OsdiDevice::accept(Circuit& circuit) {
+std::tuple<bool, double> OsdiDevice::accept(Circuit& circuit, double time, double dt) {
     // Called only if device has hidden state (see Circuit::accept())
+    OsdiSimInfo simInfo {};
+    simInfo.abstime = time;
+    simInfo.dt = dt;
+    auto tr = transitions();
+    bool hasTransitions = transitionCount()>0;
+    auto& opt = circuit.simulatorOptions().core();
+    bool debug = opt.tran_debug>0;
+    double boundStep = std::numeric_limits<double>::infinity();
     for(auto model : models()) {
         auto coreMod = static_cast<OsdiModel*>(model)->core();
         for(auto instance : model->instances()) {
-            descriptor_->accept(static_cast<OsdiInstance*>(instance)->core(), coreMod);
+            auto osdiInstance = static_cast<OsdiInstance*>(instance);
+            descriptor_->accept(osdiInstance->core(), coreMod, &simInfo);
+            if (hasTransitions) {
+                boundStep = std::min(boundStep, osdiInstance->acceptTransitions(tr, time, dt, opt.tran_dflramp, debug));
+            }
         }
     }
-    return true;
+    return std::make_tuple(true, boundStep);
 }
 
 bool OsdiDevice::reset(Circuit& circuit, CommonData& commons, DeviceRequests* devReq, Status& s) {

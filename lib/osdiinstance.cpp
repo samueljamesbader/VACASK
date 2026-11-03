@@ -35,6 +35,9 @@ OsdiInstance::OsdiInstance(OsdiModel* model, Id name, Instance* parentInstance, 
 
     // Internal nodes are created after setup
 
+    // Simulator side state of transition() call sites
+    transitions_.resize(model->device()->transitionCount());
+
     setFlags(Flags::IsValid);
 }
 
@@ -1233,6 +1236,53 @@ bool OsdiInstance::outputBypassCheckCore(Circuit& circuit, CommonData& commons, 
     return converged;
 }
 
+double OsdiInstance::acceptTransitions(const OsdiTransition* tr, double time, double dt, double defaultRamp, bool debug) {
+    // Called after the model's accept()
+    // Returns the timestep bound that prevents stepping over the next ramp start/end
+    double boundStep = std::numeric_limits<double>::infinity();
+    for(size_t i=0; i<transitions_.size(); i++) {
+        auto& ts = transitions_[i];
+        auto inputAccepted = *getDataPtr<double*>(core(), tr[i].input_accepted_offset);
+        if (dt==0) {
+            // OP, DC, tran at t=0, clear queue, flat ramp at accepted input
+            ts.reset(inputAccepted, time);
+            continue;
+        }
+        // Post new transition, replaces queued transitions starting at or after it
+        auto tbegin = *getDataPtr<double*>(core(), tr[i].tbegin_offset);
+        if (tbegin>=0) {
+            ts.truncate(tbegin);
+            ts.append(OsdiTransitionEvent {
+                .tstart = tbegin,
+                .tr = *getDataPtr<double*>(core(), tr[i].tr_offset),
+                .tf = *getDataPtr<double*>(core(), tr[i].tf_offset),
+                .vend = inputAccepted
+            });
+        }
+        // Events within timeMargin after time are handled now and not reported as
+        // breakpoints, the resulting timestep would be too small for tran
+        auto timeMargin = 4*timeRelativeTolerance*time;
+        // Apply due transitions, e.tstart<time means a missed breakpoint,
+        // the transition is still applied at e.tstart
+        while (!ts.empty() && ts.first().tstart<=time+timeMargin) {
+            auto e = ts.first();
+            ts.removeOldest();
+            if (debug && e.tstart<time-timeMargin) {
+                Simulator::dbg() << "Instance '" << name() << "', transition " << i
+                    << ": missed breakpoint at t=" << e.tstart << ", applied at t=" << time << ".\n";
+            }
+            ts.apply(e, defaultRamp);
+        }
+        // Earliest pending ramp start, end of running ramp
+        auto tNext = ts.nextStart(time+timeMargin);
+        if (ts.breakAtEnd && ts.tend>time+timeMargin && ts.tend<tNext) {
+            tNext = ts.tend;
+        }
+        boundStep = std::min(boundStep, tNext-time);
+    }
+    return boundStep;
+}
+
 bool OsdiInstance::evalCore(Circuit& circuit, CommonData& commons, OsdiSimInfo& simInfo, EvalSetup& evalSetup, ErrorConsumer& errors) {
     // Get descriptor 
     auto model_ = model();
@@ -1340,6 +1390,14 @@ bool OsdiInstance::evalCore(Circuit& circuit, CommonData& commons, OsdiSimInfo& 
             }
         }
     } else {
+        // Transition outputs follow the ramps
+        if (simInfo.dt>0) {
+            auto tr = device->transitions();
+            for(size_t i=0; i<transitions_.size(); i++) {
+                *getDataPtr<double*>(core(), tr[i].output_offset) = transitions_[i].rampValue(simInfo.abstime);
+            }
+        }
+
         // Core evaluation, need to call it always to compute bound step
         auto evalFlags = descr->eval(&handle, core(), model_->core(), &simInfo);
 

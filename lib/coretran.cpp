@@ -1025,16 +1025,6 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         delayLines_.addSample(solution.vector(), tk, timepointHistory_);
     }
 
-    // Write results at t=0, but only if tstart=0
-    if (params.start<=0) {
-        if (params.write && !Simulator::noOutput() && outfile) {
-            if (!outfile->addPoint(errors)) {
-                co_yield CoreState::Aborted;
-                co_return;
-            }
-        }
-    }
-
     setProgress(0, 0);
 
     // Initialize reactive residual state of instances
@@ -1126,16 +1116,28 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     }
 
     // Accept point at t=0 in devices
-    if (!circuit.accept()) {
+    auto [initAcceptOk, initAcceptBoundStep] = circuit.accept(0.0, 0.0);
+    if (!initAcceptOk) {
         co_yield CoreState::Aborted;
         co_return;
     }
+    acceptEventTime = initAcceptBoundStep;
 
     // Call onTimeStepAccepted for point at t=0
     auto [onTsAcceptOk0, stepBound0] = onTimestepAccepted(0.0, 0.0, 1, errors);
     if (!onTsAcceptOk0) {
         co_yield CoreState::Aborted;
         co_return;
+    }
+
+    // Write results at t=0, but only if tstart=0
+    if (params.start<=0) {
+        if (params.write && !Simulator::noOutput() && outfile) {
+            if (!outfile->addPoint(errors)) {
+                co_yield CoreState::Aborted;
+                co_return;
+            }
+        }
     }
 
     // Handle stop request
@@ -1574,12 +1576,16 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
 
         bool accept;
         double hkNew;
+        // Upper limit for extending the timestep to reach a close break point
+        // LTE timestep limit if available, otherwise hkNew (no extension)
+        double hkUpper;
         Int newOrder = order;
         if (!solutionOk) {
             // Solver failed
             accept = false;
             // New timestep will be shorter
             hkNew = hk*options.tran_ft;
+            hkUpper = hkNew;
             // Reduce integration order to 1
             newOrder = 1;
             if (debug>0) {
@@ -1591,7 +1597,8 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             // because there are not enough points in the history for predictor. 
             // Accept timestep, use the same timestep again. 
             accept = true;
-            hkNew = hk; 
+            hkNew = hk;
+            hkUpper = hkNew;
             if (debug>1) {
                 Simulator::dbg() << "  Cannot estimate LTE. Will accept the point and keep the step unchanged.\n";
             }
@@ -1605,6 +1612,8 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             double factor = integCoeffs.errorCoeff() / (integCoeffs.errorCoeff()-predictorCoeffs.errorCoeff());
             // Assume 2*hk as new timestep
             hkNew = 2*hk;
+            // No LTE limit if LTE is 0
+            hkUpper = std::numeric_limits<double>::infinity();
 
             // Spectre reference value for reltol
             // (from Designer's guide to Spice and Spectre)
@@ -1723,7 +1732,8 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
                     hkFactor = std::pow(maxRatio, -1.0/(order+1));
                 }
                 // auto hkFactor = std::pow(maxRatio, -1.0/(order));
-                hkNew = std::min(hkNew, hk * hkFactor);
+                hkUpper = hk * hkFactor;
+                hkNew = std::min(hkNew, hkUpper);
             }
             if (debug>1) {
                 ss.str(""); ss << maxRatio;
@@ -1737,6 +1747,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             if (!strongConv) {
                 accept = false;
                 hkNew = std::min(hkNew, hk/2);
+                hkUpper = hkNew;
             }
             
             // hkNew is now the smallest of these two
@@ -1824,9 +1835,13 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
                 // Replace last stored break point
                 breakPoints.at(0) = nextBreakPoint;
             }
+            // Event requested by accept() at tk
+            if (acceptEventTime>tk && acceptEventTime<breakPoints.at(0)) {
+                breakPoints.at(0) = acceptEventTime;
+            }
             // Update maximal timestep due to break points
-            hmax = std::min(acceptedHmax, options.tran_fbr*(breakPoints.at(0)-breakPoints.at(1))); 
-            
+            hmax = std::min(acceptedHmax, options.tran_fbr*(breakPoints.at(0)-breakPoints.at(1)));
+
             // Use boundStep of last accepted point
             boundStep = acceptedBoundStep;
             
@@ -1841,6 +1856,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
                 Simulator::dbg() << "  Instance(s) limit timestep to dt="+ss.str()+".\n";
             }
             hkNew = std::min(hkNew, boundStep);
+            hkUpper = std::min(hkUpper, boundStep);
         }
 
         // Injected breakpoint without discontinuity
@@ -1858,6 +1874,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
                 Simulator::dbg() << "  Timestep limited by hmax to dt="+ss.str()+".\n";
             }
             hkNew = std::min(hkNew, hmax);
+            hkUpper = std::min(hkUpper, hmax);
         }
 
         // Timepoint (break point) to which hkNew should be cut
@@ -1867,32 +1884,10 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             Simulator::dbg() << "  Next break point is at t="+ss.str()+".\n";
         }
 
-        // Timestep cutting (next point crosses breakpoint) 
+        // Timestep cutting (next point crosses breakpoint)
         // and shortening (next point close to, but before breakpoint)
-        auto tNext = cutOrigin + hkNew;
         double tSolveNew;
-        if (tNext>cutPoint) {
-            // Next point crosses the cut point, cut the next step
-            // Make sure next solve point is exactly at breakpoint
-            hkNew = cutPoint - cutOrigin;
-            tSolveNew = cutPoint;
-            if (debug>1) {
-                ss.str(""); ss << hkNew;
-                Simulator::dbg() << "  Timestep cut due to break point, dt="+ss.str()+".\n";
-            }
-        } else if (cutPoint-tNext<0.1*hkNew) {
-            // Cut point is not crossed, but next point is close to the cut point
-            // Shorten timestep, i.e. divide hkNew by two so that the timestep after hkNew will not be too small
-            hkNew /= 2;
-            tSolveNew = cutOrigin + hkNew;
-            if (debug>1) {
-                ss.str(""); ss << hkNew;
-                Simulator::dbg() << "  Next timepoint is close to a break point. Setting dt="+ss.str()+".\n";
-            }
-        } else {
-            // No cutting or shortening
-            tSolveNew = tNext;
-        }
+        std::tie(hkNew, tSolveNew) = cutTimestep(cutOrigin, cutPoint, hkNew, hkUpper, debug);
         
         // // Force timepoints
         // if (nPoints+1<nGlobalDbg) {
@@ -1929,22 +1924,12 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             
             if (debug>0) {
                 ss.str(""); ss << tSolve;
-                Simulator::dbg() << "Point #"+std::to_string(nPoints)+" accepted at t="+ss.str() << ", dt=";
+                Simulator::dbg() << "Point #"+std::to_string(nPoints)+" about to be accepted at t="+ss.str() << ", dt=";
                 ss.str(""); ss << hkNew;
                 Simulator::dbg() << ss.str();
                 Simulator::dbg() << ", order=" << newOrder << ".\n";
             }
             
-            // Write results, starting at tSolve=params.start
-            if (tSolve>=params.start-timeRelativeTolerance*tk) {
-                if (params.write && !Simulator::noOutput() && outfile) {
-                    if (!outfile->addPoint(errors)) {
-                        co_yield CoreState::Aborted;
-                        co_return;
-                    }
-                }
-            }
-
             // Handle delay lines
             if (circuit.delayHistoryCount()>0) {
                 // Add new sample to delay
@@ -1967,9 +1952,25 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             }
 
             // Accept point in devices
-            if (!circuit.accept()) {
+            auto [acceptOk, newAcceptBoundStep] = circuit.accept(tSolve, hk);
+            if (!acceptOk) {
                 co_yield CoreState::Aborted;
                 co_return;
+            }
+            acceptEventTime = tSolve + newAcceptBoundStep;
+
+            // Event requested by accept() (e.g. transition() ramp start/end) becomes the next breakpoint
+            if (acceptEventTime>tSolve && acceptEventTime<breakPoints.at(0)) {
+                breakPoints.at(0) = acceptEventTime;
+                if (debug>1) {
+                    ss.str(""); ss << acceptEventTime;
+                    Simulator::dbg() << "  Accepted device state sets next break point at t="+ss.str()+".\n";
+                }
+                // Redo maximal timestep and cutting with the new break point
+                acceptedHmax = std::min(acceptedHmax, options.tran_fbr*(breakPoints.at(0)-breakPoints.at(1)));
+                hkNew = std::min(hkNew, acceptedHmax);
+                hkUpper = std::min(hkUpper, acceptedHmax);
+                std::tie(hkNew, tSolveNew) = cutTimestep(tSolve, breakPoints.at(0), hkNew, hkUpper, debug);
             }
 
             // Notify subclasses (e.g. PssTranCore) of the accepted point.
@@ -1999,6 +2000,17 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
                 }
             }
             
+
+            // Write results, starting at tSolve=params.start
+            if (tSolve>=params.start-timeRelativeTolerance*tk) {
+                if (params.write && !Simulator::noOutput() && outfile) {
+                    if (!outfile->addPoint(errors)) {
+                        co_yield CoreState::Aborted;
+                        co_return;
+                    }
+                }
+            }
+
             // Store timestep
             pastTimesteps.add(hk);
 
@@ -2086,6 +2098,42 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         if (finished) {
             Simulator::dbg() << "Transient analysis finished.\n";
         }
+    }
+}
+
+std::tuple<double, double> TranCore::cutTimestep(double cutOrigin, double cutPoint, double hk, double hkUpper, Int debug) {
+    std::stringstream ss;
+    auto tNext = cutOrigin + hk;
+    if (tNext>cutPoint) {
+        // Next point crosses the cut point, cut the next step
+        // Make sure next solve point is exactly at breakpoint
+        hk = cutPoint - cutOrigin;
+        if (debug>1) {
+            ss.str(""); ss << hk;
+            Simulator::dbg() << "  Timestep cut due to break point, dt="+ss.str()+".\n";
+        }
+        return std::make_tuple(hk, cutPoint);
+    } else if (cutPoint-tNext<0.1*hk && cutPoint-cutOrigin<=hkUpper) {
+        // Next point is close to the cut point, extending the timestep
+        // to reach the cut point does not exceed the upper limit
+        hk = cutPoint - cutOrigin;
+        if (debug>1) {
+            ss.str(""); ss << hk;
+            Simulator::dbg() << "  Next timepoint is close to a break point. Extending timestep to dt="+ss.str()+".\n";
+        }
+        return std::make_tuple(hk, cutPoint);
+    } else if (cutPoint-tNext<0.1*hk) {
+        // Cut point is not crossed, but next point is close to the cut point
+        // Shorten timestep, i.e. divide hk by two so that the timestep after hk will not be too small
+        hk /= 2;
+        if (debug>1) {
+            ss.str(""); ss << hk;
+            Simulator::dbg() << "  Next timepoint is close to a break point. Setting dt="+ss.str()+".\n";
+        }
+        return std::make_tuple(hk, cutOrigin + hk);
+    } else {
+        // No cutting or shortening
+        return std::make_tuple(hk, tNext);
     }
 }
 

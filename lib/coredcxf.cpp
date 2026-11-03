@@ -41,6 +41,9 @@ DCXFCore::DCXFCore(
     elsSystem.staticAnalysis = true;
     elsSystem.dcAnalysis = false;
     elsSystem.acAnalysis = true;
+
+    // OP solution is finalized after the transfer functions are computed
+    opCore_.enableFinalize(false);
 }
 
 DCXFCore::~DCXFCore() {
@@ -320,15 +323,12 @@ CoreCoroutine DCXFCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         }
     }
 
-    // Invoke the final step via opCore
-    if (!error && (
-            (finalStepGate==FinalStepGate::Yes) ||
-            (finalStepGate==FinalStepGate::OnFinish && finish)
-        ) &&
-        circuit.checkFlags(Circuit::Flags::GatedGlobalEvents) && circuit.checkFlags(Circuit::Flags::FinalStep)
-    ) {
-        auto [ok, aborted] = opCore_.finalEvaluation(errors);
-        if (!ok || aborted) {
+    // Finalize OP solution (final step, accept, write) after the transfer functions are computed
+    if (!error) {
+        auto finalStep =
+            finalStepGate==FinalStepGate::Yes ||
+            (finalStepGate==FinalStepGate::OnFinish && finish);
+        if (!opCore_.finalizeSolution(finalStep, errors)) {
             co_yield CoreState::Aborted;
             co_return;
         }

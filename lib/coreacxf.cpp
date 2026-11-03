@@ -54,6 +54,9 @@ ACXFCore::ACXFCore(
     elsSystem.dcAnalysis = false;
     elsSystem.acAnalysis = true;
 
+    // OP solution is finalized after the frequency sweep
+    opCore_.enableFinalize(false);
+
     acMatrix.setResolver(&resolver_);
 }
 
@@ -574,15 +577,12 @@ CoreCoroutine ACXFCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     // OP analysis will still work fine, even in sweep.
     // We only changed the bindings of the reactive Jacobian entries.
 
-    // Invoke the final step via opCore
-    if (finished && (
-            (finalStepGate==FinalStepGate::Yes) ||
-            (finalStepGate==FinalStepGate::OnFinish && finish)
-        ) &&
-        circuit.checkFlags(Circuit::Flags::GatedGlobalEvents) && circuit.checkFlags(Circuit::Flags::FinalStep)
-    ) {
-        auto [ok, aborted] = opCore_.finalEvaluation(errors);
-        if (!ok || aborted) {
+    // Finalize OP solution (final step, accept, write) after the frequency sweep
+    if (finished) {
+        auto finalStep =
+            finalStepGate==FinalStepGate::Yes ||
+            (finalStepGate==FinalStepGate::OnFinish && finish);
+        if (!opCore_.finalizeSolution(finalStep, errors)) {
             co_yield CoreState::Aborted;
             co_return;
         }

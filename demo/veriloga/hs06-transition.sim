@@ -1,0 +1,129 @@
+Piecewise-linear transitions with transition()
+
+// transition(x, td, tr, tf) turns a piecewise constant x into a piecewise
+// linear output. When x changes, the output starts moving toward the new
+// value after delay td. Rising transitions take tr, falling transitions
+// take tf. The input value and the pending transitions are hidden state.
+// OpenVAF implements transition() this way only when the -s option is
+// given (passed via the cmdline parameter of the load directive). Without
+// -s transition(x, ...) returns x.
+//
+// The simulator places a breakpoint at the start and at the end of every
+// transition so that the corners of the output are not stepped over.
+//
+// The input in is a staircase with levels 0V, 1V, and 2V and 1us edges.
+// The quantizer module rounds it to the nearest level and passes the level
+// to transition() with td=0 and tr=tf=1ms.
+//
+// A transition that changes the target before the output reaches it is
+// interrupted (Verilog-AMS LRM, section 4.5.8). The output then ramps
+// from its current value toward the new target. The slope is chosen as if
+// the new transition started from the origin of the interrupted one, i.e.
+// a ramp that continues in the same direction keeps its origin, while a
+// ramp that reverses its direction uses the old target as the origin.
+//
+//    0.5ms  full rising transition 0->1
+//    2.5ms  full falling transition 1->0
+//    4.5ms  rising 0->1 interrupted at 5ms by a rising 1->2
+//           origin 0, new slope 2V/ms, output reaches 2V at 5.75ms
+//    7.0ms  falling 2->1 interrupted at 7.5ms by a falling 1->0
+//           origin 2V, new slope -2V/ms, output reaches 0V at 8.25ms
+//    9.0ms  rising 0->1 interrupted at 9.5ms by a falling 1->0
+//           origin 1V, slope -1V/ms, output reaches 0V at 10ms
+//   13.0ms  falling 1->0 interrupted at 13.5ms by a rising 0->1
+//           origin 0V, slope 1V/ms, output reaches 1V at 14ms
+
+ground 0
+
+load "transition.va" cmdline=["-s"]
+
+model vsrc vsource
+model quant quant
+
+// Edges are centered at the listed times so that the
+// quantizer threshold is crossed exactly at these times
+vin (in 0) vsrc type="pwl" break="all" wave=[
+    0,         0,
+    0.4995m,   0,  0.5005m,   1,
+    2.4995m,   1,  2.5005m,   0,
+    4.4995m,   0,  4.5005m,   1,
+    4.9995m,   1,  5.0005m,   2,
+    6.9995m,   2,  7.0005m,   1,
+    7.4995m,   1,  7.5005m,   0,
+    8.9995m,   0,  9.0005m,   1,
+    9.4995m,   1,  9.5005m,   0,
+    10.9995m,  0,  11.0005m,  1,
+    12.9995m,  1,  13.0005m,  0,
+    13.4995m,  0,  13.5005m,  1
+  ]
+
+x1 (in out) quant tr=1m tf=1m
+
+control
+  analysis tran1 tran stop=15m step=10u
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "transition.va" <<<FILE
+`include "disciplines.vams"
+
+// Rounds the input to the nearest of levels 0, 1, 2 and
+// passes the level through transition()
+module quant(in, out);
+    input in;
+    output out;
+    electrical in, out;
+
+    (*type="instance"*) parameter real td = 0 from [0:inf);
+    (*type="instance"*) parameter real tr = 1m from [0:inf);
+    (*type="instance"*) parameter real tf = 1m from [0:inf);
+
+    real level;
+
+    analog begin
+        level = 0;
+        if (V(in) > 0.5)
+            level = 1;
+        if (V(in) > 1.5)
+            level = 2;
+        V(out) <+ transition(level, td, tr, tf);
+    end
+endmodule
+>>>FILE
+
+embed "runme.py" <<<FILE
+from vacask.rawfile import rawread
+import numpy as np
+import matplotlib.pyplot as plt
+
+tran1 = rawread('tran1.raw').get()
+t = tran1['time']*1e3
+
+# Expected corners of the output (time in ms)
+corners = np.array([
+    0, 0,  0.5, 0,  1.5, 1,
+    2.5, 1,  3.5, 0,
+    4.5, 0,  5, 0.5,  5.75, 2,
+    7, 2,  7.5, 1.5,  8.25, 0,
+    9, 0,  9.5, 0.5,  10, 0,
+    11, 0,  12, 1,
+    13, 1,  13.5, 0.5,  14, 1,
+    15, 1
+])
+tc, vc = corners[0::2], corners[1::2]
+err = np.abs(np.interp(tc, t, tran1['out']) - vc).max()
+print("max deviation at corners =", err, "V")
+
+fig, ax = plt.subplots(1, 1)
+fig.suptitle('transition() with interrupted transitions')
+ax.plot(t, tran1['in'], label='in')
+ax.plot(t, tran1['out'], '.-', label='transition(level, 0, 1m, 1m)')
+ax.plot(tc, vc, 'o', fillstyle='none', label='expected corners')
+ax.set_xlabel('time [ms]')
+ax.set_ylabel('[V]')
+ax.legend(loc='upper right')
+ax.grid(True)
+fig.tight_layout()
+plt.show()
+>>>FILE

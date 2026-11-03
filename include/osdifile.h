@@ -301,6 +301,24 @@ public:
         }
     };
 
+    // Transition information
+    inline size_t transitionCount(OsdiDeviceIndex deviceIndex) const {
+        if (experimental) {
+            auto desc = descriptors[deviceIndex];
+            return desc->transition_count;
+        } else {
+            return 0;
+        }
+    };
+    inline const OsdiTransition* transitions(OsdiDeviceIndex deviceIndex) const {
+        if (experimental) {
+            auto desc = descriptors[deviceIndex];
+            return desc->transitions;
+        } else {
+            return nullptr;
+        }
+    };
+
     // OsdiNatureRef to NatureTolerance and idt NatureTolerance
     std::tuple<NatureTolerance, NatureTolerance> natrefTolerances(OsdiNatureRef& natref) const {
         switch (natref.ref_type) {

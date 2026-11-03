@@ -246,6 +246,10 @@ private:
     // Update breakpoint, but only if it is after last
     void updateBreakPoint(double& bp, double candidate, double last) { if (candidate<bp && candidate>last) bp = candidate; };
 
+    // Cut, extend (up to hkUpper), or shorten timestep hk starting at cutOrigin due to breakpoint cutPoint
+    // Returns new timestep and new solve point
+    std::tuple<double, double> cutTimestep(double cutOrigin, double cutPoint, double hk, double hkUpper, Int debug);
+
     VectorRepository<double> filteredSolution;
     
     RealVector noiselessSolution;
@@ -262,6 +266,7 @@ private:
     CircularBuffer<double> breakPoints;
     double acceptedBoundStep;
     double acceptedHmax;
+    double acceptEventTime; // Event time (breakpoint) requested by the last accept()
     
     size_t nPoints;
     double tk;

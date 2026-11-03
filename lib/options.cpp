@@ -181,7 +181,8 @@ SimulatorOptions::SimulatorOptions() {
                       // <1 means that timestep is not limited by simulation interval
                       // If rmax and minpts are both disabled, the simulation interval is 
                       // the upper limit to timestep. 
-                      // The upper limit to timestep can be further reduced by specifying maxstep. 
+                      // The upper limit to timestep can be further reduced by specifying maxstep.
+    tran_dflramp = 1e-12; // Rise/fall time used by Verilog-A transition() when the given rise/fall time is 0
     tran_itl = 10;  // >0, maximal number of iterations per timepoint
     tran_ft = 0.25; // 0<x<1, factor for cutting the timestep when iterations>tran_itl
     tran_predictor = 0; // 1 .. use predictor for computing initial guess 
@@ -320,6 +321,7 @@ template<> int Introspection<SimulatorOptions>::setup() {
     registerMember(tran_fbr);
     registerMember(tran_rmax);
     registerMember(tran_minpts);
+    registerMember(tran_dflramp);
     registerMember(tran_itl);
     registerMember(tran_ft);
     registerMember(tran_predictor);

@@ -25,6 +25,7 @@
 | `tran_fbr` | real | 0.2501 | 0 < x ≤ 1/3 | Maximum fraction of a breakpoint interval for the timestep. Must be ≤ 1/3 to guarantee at least three points between any two breakpoints. |
 | `tran_rmax` | real | 0.0 | - | Upper limit on timestep expressed as a ratio to the simulation step. Values < 1 disable this limit. |
 | `tran_minpts` | int | 50 | - | Minimum number of output timepoints from start to stop, excluding the start point. Values < 1 disable. |
+| `tran_dflramp` | real | 1e-12 | ≥0 | Rise/fall time used by Verilog-A `transition()` when the given rise/fall time is 0. No breakpoint is placed at the end of such a ramp. |
 
 ## Newton-Raphson per timepoint
 

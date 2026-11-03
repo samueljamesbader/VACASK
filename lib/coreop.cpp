@@ -461,21 +461,36 @@ std::tuple<bool, bool, bool> OperatingPointCore::evaluate(bool atNodeset, ErrorC
         );
     }
 
-    // Write results at the evaluation point
-    if (outfile && params.write) {
-        if (!outfile->addPoint(errors)) {
-            return std::make_tuple(
-                false, 
-                nrSolver.checkFlags(NRSolverFlags::Finish), 
-                nrSolver.checkFlags(NRSolverFlags::Stop)
-            );
-        }
-    }
     return std::make_tuple(
         true, 
         nrSolver.checkFlags(NRSolverFlags::Finish), 
         nrSolver.checkFlags(NRSolverFlags::Stop)
     );
+}
+
+bool OperatingPointCore::finalizeSolution(bool finalStep, ErrorConsumer& errors) {
+    // If we have gated global events and final step in at least one instance, do one final evaluation
+    if (
+        finalStep &&
+        circuit.checkFlags(Circuit::Flags::GatedGlobalEvents) && circuit.checkFlags(Circuit::Flags::FinalStep)
+    ) {
+        auto [ok, aborted] = finalEvaluation(errors);
+        if (!ok || aborted) {
+            return false;
+        }
+    }
+    // Accept solution in devices
+    auto [acceptOk, acceptBoundStep] = circuit.accept(0.0, 0.0);
+    if (!acceptOk) {
+        return false;
+    }
+    // Write results
+    if (outfile && params.write) {
+        if (!outfile->addPoint(errors)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 std::tuple<bool, bool> OperatingPointCore::finalEvaluation(ErrorConsumer& errors) {
@@ -656,28 +671,12 @@ CoreCoroutine OperatingPointCore::coroutine(bool continuePrevious, ErrorConsumer
         if (!tried) {
             // No algorithm tried
             errors.push(OpNoAlgorithm{});
-        } else if (converged_) {
-            // If we have gated global events and final step in at least one instance, do one final evaluation
-            if ((
-                    finalStepGate==FinalStepGate::Yes ||
-                    (finalStepGate==FinalStepGate::OnFinish && finish_)
-                ) &&
-                circuit.checkFlags(Circuit::Flags::GatedGlobalEvents) && circuit.checkFlags(Circuit::Flags::FinalStep)
-            ) {
-                auto [ok, aborted] = finalEvaluation(errors);
-                if (!ok || aborted) {
-                    converged_ = false;
-                }
-            }
-            // Tried and converged, accept solution in devices
-            if (converged_ && acceptSwitch && !circuit.accept()) {
+        } else if (converged_ && finalizeSwitch) {
+            auto finalStep =
+                finalStepGate==FinalStepGate::Yes ||
+                (finalStepGate==FinalStepGate::OnFinish && finish_);
+            if (!finalizeSolution(finalStep, errors)) {
                 converged_ = false;
-            }
-            // Write results
-            if (converged_ && outfile && params.write) {
-                if (!outfile->addPoint(errors)) {
-                    converged_ = false;
-                }
             }
         }
     } else {

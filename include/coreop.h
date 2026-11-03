@@ -149,6 +149,11 @@ public:
     // Returns (ok, aborted)
     std::tuple<bool, bool> finalEvaluation(ErrorConsumer& errors);
 
+    // Finalize a converged solution: final step evaluation (if finalStep is true and
+    // the circuit has gated final step events), accept in devices, write results
+    // Returns false on failure
+    bool finalizeSolution(bool finalStep, ErrorConsumer& errors);
+
     Int iterations() const override;
     Int iterationLimit(bool continuePrevious) const override;
 
@@ -163,9 +168,9 @@ public:
 
     void enableNodesets(bool enable) { nodesetsMasterSwitch = enable; };
 
-    // Call accept() on devices after convergence
-    // Enabled by default, disabled by wrapper cores that accept solutions themselves (e.g. tran)
-    void enableAccept(bool enable) { acceptSwitch = enable; };
+    // Call finalizeSolution() after convergence
+    // Enabled by default, disabled by wrapper cores that finalize solutions themselves (e.g. tran)
+    void enableFinalize(bool enable) { finalizeSwitch = enable; };
 
     void dump(std::ostream& os) const;
 
@@ -202,7 +207,7 @@ private:
     OperatingPointParameters& params;
 
     bool nodesetsMasterSwitch;
-    bool acceptSwitch {true};
+    bool finalizeSwitch {true};
 };
 
 }

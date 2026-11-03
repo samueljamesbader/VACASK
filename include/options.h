@@ -78,6 +78,7 @@ typedef struct SimulatorOptions  {
     Real tran_fbr;
     Real tran_rmax;
     Int tran_minpts;
+    Real tran_dflramp;
     Int tran_itl;
     Real tran_ft;
     Int tran_predictor;

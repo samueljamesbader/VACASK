@@ -3,6 +3,7 @@
 
 #include <string>
 #include "status.h"
+#include "ansupport.h"
 #include "osdimodel.h"
 #include "devbase.h"
 #include "common.h"
@@ -52,6 +53,109 @@ ERRORCLASS(OsdiNoiseExponentChangeDetected)
         return "OSDI noise exponent change detected in instance '" + std::to_string(instance) + "', source '" + std::string(srcName) + "'.";
     }
 END_ERRORCLASS(OsdiNoiseExponentChangeDetected);
+
+// Transition posted by a transition() call site, waiting to be applied
+typedef struct OsdiTransitionEvent {
+    double tstart;
+    double tr;
+    double tf;
+    double vend;
+} OsdiTransitionEvent;
+
+// Simulator side state of one transition() call site (used only by tran)
+struct OsdiTransitionState {
+    // Queue of posted transitions, latest at(0), oldest at(valueCount()-1)
+    // Sorted by tstart, latest has the largest tstart
+    CircularBuffer<OsdiTransitionEvent> queue;
+
+    // Ramp in progress, flat if vstart==vend
+    double tstart {0.0};
+    double vstart {0.0};
+    double tend {0.0};
+    double vend {0.0};
+    bool breakAtEnd {false};
+
+    bool empty() const { return queue.valueCount()==0; };
+    const OsdiTransitionEvent& first() const { return queue.at(queue.valueCount()-1); };
+    void removeOldest() { queue.removeOldest(); };
+
+    void append(const OsdiTransitionEvent& e) {
+        // Grow if full, add() would overwrite the oldest entry
+        if (queue.valueCount()==queue.size()) {
+            queue.upsize(queue.size()>0 ? 2*queue.size() : 4);
+        }
+        queue.add(e);
+    };
+
+    // Earliest queued tstart greater than t, infinity if none
+    double nextStart(double t) const {
+        for(auto k=static_cast<HistoryDepthIndexDelta>(queue.valueCount())-1; k>=0; k--) {
+            if (queue.at(k).tstart>t) {
+                return queue.at(k).tstart;
+            }
+        }
+        return std::numeric_limits<double>::infinity();
+    };
+
+    // Delete entries with tstart>=t
+    void truncate(double t) {
+        while (!empty() && queue.at().tstart>=t) {
+            queue.removeLatest();
+        }
+    };
+
+    // Ramp value at time x
+    double rampValue(double x) const {
+        if (x>=tend) {
+            return vend;
+        } else if (x<=tstart) {
+            return vstart;
+        } else {
+            return vstart + (x-tstart)*(vend-vstart)/(tend-tstart);
+        }
+    };
+
+    // Clear queue, flat ramp at value v starting at time t
+    void reset(double v, double t) {
+        queue.clear();
+        vstart = vend = v;
+        tstart = tend = t;
+        breakAtEnd = false;
+    };
+
+    // Start a new ramp (LRM 4.5.8, Figures 4-7 to 4-11)
+    // defaultTime is used for zero rise/fall time
+    void apply(const OsdiTransitionEvent& e, double defaultTime) {
+        auto ti = e.tstart;
+        auto vi = rampValue(ti);
+        auto vnew = e.vend;
+        // Previous ramp finished, flatten it
+        if (ti>=tend) {
+            vstart = vend;
+        }
+        // No change (not covered by the LRM)
+        if (vnew==vi) {
+            vstart = vend = vi;
+            tstart = tend = ti;
+            breakAtEnd = false;
+            return;
+        }
+        bool up = vnew>vi;
+        bool rising = vend>vstart;
+        auto origin = (up==rising) ? vstart : vend;
+        auto T = up ? e.tr : e.tf;
+        if (T==0) {
+            T = defaultTime;
+            breakAtEnd = false;
+        } else {
+            breakAtEnd = true;
+        }
+        vstart = origin;
+        vend = vnew;
+        tstart = ti - (vi-origin)/(vnew-origin)*T;
+        tend = tstart + T;
+    };
+};
 
 class Circuit;
 
@@ -144,7 +248,8 @@ public:
     bool outputBypassCheckCore(Circuit& circuit, CommonData& commons, EvalSetup& evalSetup);
     bool evalCore(Circuit& circuit, CommonData& commons, OsdiSimInfo& simInfo, EvalSetup& evalSetup, ErrorConsumer& errors);
     bool loadCore(Circuit& circuit, CommonData& commons, LoadSetup& loadSetup, ErrorConsumer& errors);
-    
+    double acceptTransitions(const OsdiTransition* tr, double time, double dt, double defaultRamp, bool debug);
+
 protected:
     OsdiFile::OsdiCollapsedNodesIndex collapsedNodesPatternSize() const { return model()->device()->collapsedNodesPatternSize(); };
     bool* collapsedNodesPattern() const { return getDataPtr<bool*>(core_, model()->device()->descriptor()->collapsed_offset); };
@@ -175,6 +280,7 @@ private:
     GlobalStorageIndex offsDeviceStates;
     GlobalStorageIndex offsDelayHistory;
     GlobalStorageIndex offsNoiseModulation;
+    std::vector<OsdiTransitionState> transitions_;
 };
 
 }

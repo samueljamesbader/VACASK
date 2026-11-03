@@ -84,14 +84,22 @@ public:
     };
 
     // Remove a value from the buffer
-    void remove() {
+    void removeLatest() {
         if (valueCount_<1) {
             throw std::length_error("Circular buffer is empty. Cannot remove entry.");
         }
         if (at_==0) {
-            at_ = size_;
+            at_ = size_-1;
         } else {
             at_--;
+        }
+        valueCount_--;
+    };
+
+    // Remove the oldest value from the buffer
+    void removeOldest() {
+        if (valueCount_<1) {
+            throw std::length_error("Circular buffer is empty. Cannot remove entry.");
         }
         valueCount_--;
     };

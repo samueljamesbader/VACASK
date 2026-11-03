@@ -37,6 +37,9 @@ DCIncrementalCore::DCIncrementalCore(
     elsSystem.staticAnalysis = true;
     elsSystem.dcAnalysis = false;
     elsSystem.acAnalysis = true;
+
+    // OP solution is finalized after the small-signal solution
+    opCore_.enableFinalize(false);
 }
 
 DCIncrementalCore::~DCIncrementalCore() {
@@ -222,18 +225,13 @@ CoreCoroutine DCIncrementalCore::coroutine(bool continuePrevious, ErrorConsumer&
         }
     }
 
-    // Invoke the final step via opCore
-    if ((
-            (finalStepGate==FinalStepGate::Yes) ||
-            (finalStepGate==FinalStepGate::OnFinish && finish)
-        ) &&
-        circuit.checkFlags(Circuit::Flags::GatedGlobalEvents) && circuit.checkFlags(Circuit::Flags::FinalStep)
-    ) {
-        auto [ok, aborted] = opCore_.finalEvaluation(errors);
-        if (!ok || aborted) {
-            co_yield CoreState::Aborted;
-            co_return;
-        }
+    // Finalize OP solution (final step, accept, write) after the small-signal solution
+    auto finalStep =
+        finalStepGate==FinalStepGate::Yes ||
+        (finalStepGate==FinalStepGate::OnFinish && finish);
+    if (!opCore_.finalizeSolution(finalStep, errors)) {
+        co_yield CoreState::Aborted;
+        co_return;
     }
 
     setProgress(1);

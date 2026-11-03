@@ -155,7 +155,9 @@ public:
     virtual bool evalAndLoad(Circuit& circuit, CommonData& commons, EvalSetup* evalSetup, LoadSetup* loadSetup, ErrorConsumer& errors, EvalPtr from=EvalPtr::begin, EvalPtr to=EvalPtr::end) { return true; };
 
     // Accept the last evaluated solution (commits hidden state)
-    virtual bool accept(Circuit& circuit) { return true; };
+    // time is the accepted point, dt is the distance from the previously accepted point (0 for OP/DC)
+    // Returns ok and the suggested upper bound on the next timestep (infinity if no bound)
+    virtual std::tuple<bool, double> accept(Circuit& circuit, double time, double dt) { return std::make_tuple(true, std::numeric_limits<double>::infinity()); };
 
     // Reset hidden state (sets up all instances, restores the state set by analog initial)
     // A change of unknowns or sparsity is an error
