@@ -319,6 +319,16 @@ public:
         }
     };
 
+    // Discontinuity slot offset, UINT32_MAX if none
+    inline uint32_t discontinuityOffset(OsdiDeviceIndex deviceIndex) const {
+        if (experimental) {
+            auto desc = descriptors[deviceIndex];
+            return desc->discontinuity_offset;
+        } else {
+            return UINT32_MAX;
+        }
+    };
+
     // OsdiNatureRef to NatureTolerance and idt NatureTolerance
     std::tuple<NatureTolerance, NatureTolerance> natrefTolerances(OsdiNatureRef& natref) const {
         switch (natref.ref_type) {

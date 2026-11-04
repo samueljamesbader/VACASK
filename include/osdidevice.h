@@ -194,6 +194,7 @@ public:
     // Transition information
     inline size_t transitionCount() const { return osdiFile->transitionCount(index_); };
     inline const OsdiTransition* transitions() const { return osdiFile->transitions(index_); };
+    inline uint32_t discontinuityOffset() const { return osdiFile->discontinuityOffset(index_); };
 
     // Hidden state
     inline bool hasHiddenState() const { return osdiFile->hasHiddenState(index_); };

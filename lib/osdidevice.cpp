@@ -783,6 +783,9 @@ void OsdiDevice::dump(int indent, std::ostream& os) const {
     if (hasFinalStep()) {
         os << "    uses final_step\n";
     }
+    if (discontinuityOffset()!=UINT32_MAX) {
+        os << "    sets $discontinuity\n";
+    }
     if (checkFlags(Device::Flags::Bypassable)) {
         os << "    bypassable\n";
     }

@@ -1,0 +1,110 @@
+Signalling discontinuities with $discontinuity
+
+// $discontinuity(n) tells the simulator that the model has introduced a
+// discontinuity in its n-th derivative at the current timepoint.
+// $discontinuity without an argument is the same as $discontinuity(0).
+// The model stores the lowest n signalled during an evaluation in a
+// dedicated slot. When the transient analysis accepts a timepoint at
+// which a discontinuity was signalled, the integration restarts with
+// order 1, just as it does at t=0 and at breakpoints. The solution
+// history before the jump is then no longer used for prediction and
+// integration.
+//
+// The comparator outputs 1V when the input is positive and 0V otherwise.
+// The output drives an RC circuit. Variable state holds the output level
+// at the last accepted timepoint. Because it is read before it is
+// assigned, it is a hidden state variable. OpenVAF detects such variables
+// only when the -s option is given (passed via the cmdline parameter of
+// the load directive). When the level changes, the comparator signals
+// $discontinuity(0) if parameter disc is 1.
+//
+// The analysis is run twice, first with disc=0 and then with disc=1.
+// The tran_debug option prints "Discontinuity reached, setting order to 1."
+// at every accepted timepoint where the order is reset. With disc=1 this
+// happens also at every comparator transition.
+
+ground 0
+
+load "comparator.va" cmdline=["-s"]
+load "resistor.osdi"
+load "capacitor.osdi"
+
+model vsrc vsource
+model comparator comparator
+model r resistor
+model c capacitor
+
+vin (in 0) vsrc type="sine" sinedc=0 ampl=1 freq=1k
+x1 (in out) comparator disc=0
+r1 (out cap) r r=1k
+c1 (cap 0) c c=1n
+
+control
+  options tran_debug=2
+
+  analysis tran0 tran stop=1.2m step=10u maxstep=10u
+
+  alter instance("x1") disc=1
+  analysis tran1 tran stop=1.2m step=10u maxstep=10u
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "comparator.va" <<<FILE
+`include "disciplines.vams"
+
+module comparator(in, out);
+    input in;
+    output out;
+    electrical in, out;
+
+    (*type="instance"*) parameter integer disc = 1 from [0:1];
+
+    // Output level at the last accepted timepoint (hidden state)
+    integer state;
+    integer level;
+
+    analog initial begin
+        state = 0;
+    end
+
+    analog begin
+        level = V(in) > 0;
+        if (disc && level != state)
+            $discontinuity(0);
+        state = level;
+        V(out) <+ level;
+    end
+endmodule
+>>>FILE
+
+embed "runme.py" <<<FILE
+from vacask.rawfile import rawread
+import numpy as np
+import matplotlib.pyplot as plt
+
+tran0 = rawread('tran0.raw').get()
+tran1 = rawread('tran1.raw').get()
+
+print("timepoints without $discontinuity:", len(tran0['time']))
+print("timepoints with $discontinuity:   ", len(tran1['time']))
+
+fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True)
+fig.suptitle('Comparator signalling $discontinuity(0)')
+t = tran1['time']*1e3
+ax1.plot(t, tran1['in'], label='in')
+ax1.plot(t, tran1['out'], label='out')
+ax1.plot(t, tran1['cap'], '.-', label='cap')
+ax1.set_ylabel('[V]')
+ax1.legend(loc='upper right')
+ax1.grid(True)
+for name, res in [('disc=0', tran0), ('disc=1', tran1)]:
+    tt = res['time']
+    ax2.semilogy(tt[1:]*1e3, np.diff(tt), '.-', label=name)
+ax2.set_xlabel('time [ms]')
+ax2.set_ylabel('timestep [s]')
+ax2.legend(loc='lower right')
+ax2.grid(True)
+fig.tight_layout()
+plt.show()
+>>>FILE

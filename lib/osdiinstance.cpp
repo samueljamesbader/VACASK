@@ -1312,6 +1312,9 @@ bool OsdiInstance::evalCore(Circuit& circuit, CommonData& commons, OsdiSimInfo& 
     // Get bound step offset
     auto bsOffs = descr->bound_step_offset;
 
+    // Get discontinuity offset
+    auto discOffs = device->discontinuityOffset();
+
     // TODO: when timestep is very small elements are bypassed when they should not be bypassed. 
     //       This is probably because changes between two consecutive timepoints are 
     //       small and are mistakenly identified as small enough for instance convergence. 
@@ -1498,6 +1501,11 @@ bool OsdiInstance::evalCore(Circuit& circuit, CommonData& commons, OsdiSimInfo& 
         if (bsOffs!=UINT32_MAX) {
             evalSetup.setBoundStep(*getDataPtr<double*>(core(), bsOffs));
         }
+    }
+
+    // Discontinuity, slot is -1 if none was signalled (device is not bypassable)
+    if (discOffs!=UINT32_MAX) {
+        evalSetup.setDiscontinuity(*getDataPtr<int32_t*>(core(), discOffs));
     }
 
     // Convergence check of residuals, update history. 

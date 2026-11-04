@@ -217,7 +217,7 @@ OsdiFile::OsdiFile(void* handle_, std::string file_, Status& s)
         // - device uses $abstime
         // - device uses absdelay()
         // - device has hidden state
-        // - uses $discontinuity with an argument >=0 (not supported by OpenVAF)
+        // - uses $discontinuity (has a discontinuity slot)
         // - device sets breakpoints (not supported by OpenVAF)
         bool allowBypass = true;
         if (desc->bound_step_offset!=UINT32_MAX) {
@@ -230,6 +230,9 @@ OsdiFile::OsdiFile(void* handle_, std::string file_, Status& s)
             allowBypass = false;
         }
         if (hasHiddenState(i)) {
+            allowBypass = false;
+        }
+        if (experimental && desc->discontinuity_offset!=UINT32_MAX) {
             allowBypass = false;
         }
         // Loop through absdelays, check if there is one that is variable (maxDelay)
