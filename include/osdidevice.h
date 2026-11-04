@@ -58,7 +58,7 @@ public:
         ErrorConsumer& ec
     ) override;
     virtual bool evalAndLoad(Circuit& circuit, CommonData& commons, EvalSetup* evalSetup, LoadSetup* loadSetup, ErrorConsumer& errors, Device::EvalPtr from=Device::EvalPtr::begin, Device::EvalPtr to=Device::EvalPtr::end) override;
-    std::tuple<bool, double> accept(Circuit& circuit, double time, double dt) override;
+    std::tuple<bool, double, Int> accept(Circuit& circuit, double time, double dt) override;
     bool reset(Circuit& circuit, CommonData& commons, DeviceRequests* devReq, Status& s=Status::ignore) override;
     Model* createModel(Circuit& circuit, Instance* parentInstance, RpnEvaluator& evaluator, const PTModel& parsedModel, Status& s=Status::ignore) override;
     void dump(int indent, std::ostream& os) const override;

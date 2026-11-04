@@ -1236,10 +1236,12 @@ bool OsdiInstance::outputBypassCheckCore(Circuit& circuit, CommonData& commons, 
     return converged;
 }
 
-double OsdiInstance::acceptTransitions(const OsdiTransition* tr, double time, double dt, double defaultRamp, bool debug) {
+std::tuple<double, Int> OsdiInstance::acceptTransitions(const OsdiTransition* tr, double time, double dt, double defaultRamp, bool debug) {
     // Called after the model's accept()
     // Returns the timestep bound that prevents stepping over the next ramp start/end
+    // and discontinuity (1 if a transition is posted at time, -1 otherwise)
     double boundStep = std::numeric_limits<double>::infinity();
+    Int discontinuity = -1;
     for(size_t i=0; i<transitions_.size(); i++) {
         auto& ts = transitions_[i];
         auto inputAccepted = *getDataPtr<double*>(core(), tr[i].input_accepted_offset);
@@ -1248,6 +1250,9 @@ double OsdiInstance::acceptTransitions(const OsdiTransition* tr, double time, do
             ts.reset(inputAccepted, time);
             continue;
         }
+        // Events within timeMargin after time are handled now and not reported as
+        // breakpoints, the resulting timestep would be too small for tran
+        auto timeMargin = 4*timeRelativeTolerance*time;
         // Post new transition, replaces queued transitions starting at or after it
         auto tbegin = *getDataPtr<double*>(core(), tr[i].tbegin_offset);
         if (tbegin>=0) {
@@ -1258,10 +1263,11 @@ double OsdiInstance::acceptTransitions(const OsdiTransition* tr, double time, do
                 .tf = *getDataPtr<double*>(core(), tr[i].tf_offset),
                 .vend = inputAccepted
             });
+            // Transition starts at this timepoint
+            if (std::abs(tbegin-time)<=timeMargin) {
+                discontinuity = 1;
+            }
         }
-        // Events within timeMargin after time are handled now and not reported as
-        // breakpoints, the resulting timestep would be too small for tran
-        auto timeMargin = 4*timeRelativeTolerance*time;
         // Apply due transitions, e.tstart<time means a missed breakpoint,
         // the transition is still applied at e.tstart
         while (!ts.empty() && ts.first().tstart<=time+timeMargin) {
@@ -1280,7 +1286,7 @@ double OsdiInstance::acceptTransitions(const OsdiTransition* tr, double time, do
         }
         boundStep = std::min(boundStep, tNext-time);
     }
-    return boundStep;
+    return std::make_tuple(boundStep, discontinuity);
 }
 
 bool OsdiInstance::evalCore(Circuit& circuit, CommonData& commons, OsdiSimInfo& simInfo, EvalSetup& evalSetup, ErrorConsumer& errors) {
@@ -1403,6 +1409,20 @@ bool OsdiInstance::evalCore(Circuit& circuit, CommonData& commons, OsdiSimInfo& 
 
         // Core evaluation, need to call it always to compute bound step
         auto evalFlags = descr->eval(&handle, core(), model_->core(), &simInfo);
+
+        // Ramp end or due ramp start at this timepoint is a discontinuity in the first derivative
+        if (simInfo.dt>0) {
+            auto t = simInfo.abstime;
+            auto timeMargin = 4*timeRelativeTolerance*t;
+            for(auto& ts : transitions_) {
+                if (ts.vstart!=ts.vend && std::abs(t-ts.tend)<=timeMargin) {
+                    evalSetup.setDiscontinuity(1);
+                }
+                if (!ts.empty() && std::abs(t-ts.first().tstart)<=timeMargin) {
+                    evalSetup.setDiscontinuity(1);
+                }
+            }
+        }
 
         // Handle evalFlags
         if (evalFlags & EVAL_RET_FLAG_LIM) {

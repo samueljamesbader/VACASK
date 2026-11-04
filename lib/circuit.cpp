@@ -1139,20 +1139,25 @@ UnknownIndex Circuit::collapseFind(UnknownIndex u) {
     return u;
 }
 
-std::tuple<bool, double> Circuit::accept(double time, double dt) {
+std::tuple<bool, double, Int> Circuit::accept(double time, double dt) {
     // Accept the last evaluated solution, collect the lowest timestep bound
+    // and the lowest nonnegative discontinuity
     double boundStep = std::numeric_limits<double>::infinity();
+    Int discontinuity = -1;
     for(auto& dev : devices) {
         if (!dev->checkFlags(Device::Flags::HiddenState)) {
             continue;
         }
-        auto [ok, devBoundStep] = dev->accept(*this, time, dt);
+        auto [ok, devBoundStep, devDiscontinuity] = dev->accept(*this, time, dt);
         if (!ok) {
-            return std::make_tuple(false, boundStep);
+            return std::make_tuple(false, boundStep, discontinuity);
         }
         boundStep = std::min(boundStep, devBoundStep);
+        if (devDiscontinuity>=0 && (discontinuity<0 || devDiscontinuity<discontinuity)) {
+            discontinuity = devDiscontinuity;
+        }
     }
-    return std::make_tuple(true, boundStep);
+    return std::make_tuple(true, boundStep, discontinuity);
 }
 
 bool Circuit::reset(CommonData& commons, DeviceRequests* devReq, Status& s) {

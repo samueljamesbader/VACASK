@@ -501,7 +501,7 @@ public:
     std::tuple<bool, bool, bool> setup(CommonData& commons, bool forceFull, bool forceHiddenState, DeviceRequests* devReq, Status& s=Status::ignore);
     bool setStaticTolerances(CommonData& commons, Status& s=Status::ignore);
     bool preAnalysis(Status& s=Status::ignore);
-    std::tuple<bool, double> accept(double time, double dt);
+    std::tuple<bool, double, Int> accept(double time, double dt);
     bool reset(CommonData& commons, DeviceRequests* devReq, Status& s=Status::ignore);
     bool nodeOrdering(Status& s=Status::ignore);
     bool bind(

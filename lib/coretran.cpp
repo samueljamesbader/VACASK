@@ -1116,15 +1116,14 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     }
 
     // Accept point at t=0 in devices
-    auto [initAcceptOk, initAcceptBoundStep] = circuit.accept(0.0, 0.0);
+    auto [initAcceptOk, initAcceptBoundStep, initAcceptDiscontinuity] = circuit.accept(0.0, 0.0);
     if (!initAcceptOk) {
         co_yield CoreState::Aborted;
         co_return;
     }
-    acceptEventTime = initAcceptBoundStep;
-
+    
     // Call onTimeStepAccepted for point at t=0
-    auto [onTsAcceptOk0, stepBound0] = onTimestepAccepted(0.0, 0.0, 1, errors);
+    auto [onTsAcceptOk0, onTsAcceptStepBound0] = onTimestepAccepted(0.0, 0.0, 1, errors);
     if (!onTsAcceptOk0) {
         co_yield CoreState::Aborted;
         co_return;
@@ -1219,9 +1218,13 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     if (options.tran_ffmax>0 && esInit.data.maxFreq>0) { 
         h0 = std::min(h0, options.tran_ffmax/(2*esInit.data.maxFreq));
     }
+    // Limit by accept() bound
+    if (initAcceptBoundStep>0) {
+        h0 = std::min(h0, initAcceptBoundStep);
+    }
     // Limit by onTimestepAccepted() bound
-    if (stepBound0>0) {
-        h0 = std::min(h0, stepBound0);
+    if (onTsAcceptStepBound0>0) {
+        h0 = std::min(h0, onTsAcceptStepBound0);
     }
 
     // Need to store last accepted point's hmax value
@@ -1528,12 +1531,6 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         updateBreakPoint(nextBreakPoint, params.stop, tSolve);
         updateBreakPoint(nextBreakPoint, params.start, tSolve);
 
-        // Call the injectBreakpoint() function
-        auto [tInjected, injectDiscontinuity] = injectBreakpoint(tSolve);
-        if (injectDiscontinuity) {
-            updateBreakPoint(nextBreakPoint, tInjected, tSolve);
-        }
-
         // Inject noise breakpoint
         if (params.noisefmax && params.noisebreak) {
             // Use white block to determine breakpoint, as good as any other
@@ -1835,10 +1832,6 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
                 // Replace last stored break point
                 breakPoints.at(0) = nextBreakPoint;
             }
-            // Event requested by accept() at tk
-            if (acceptEventTime>tk && acceptEventTime<breakPoints.at(0)) {
-                breakPoints.at(0) = acceptEventTime;
-            }
             // Update maximal timestep due to break points
             hmax = std::min(acceptedHmax, options.tran_fbr*(breakPoints.at(0)-breakPoints.at(1)));
 
@@ -1857,14 +1850,6 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             }
             hkNew = std::min(hkNew, boundStep);
             hkUpper = std::min(hkUpper, boundStep);
-        }
-
-        // Injected breakpoint without discontinuity
-        if (!injectDiscontinuity && tInjected>0) {
-            auto injectedStep = tInjected-cutOrigin;
-            if (injectedStep>0 && injectedStep>timeRelativeTolerance*std::max(tInjected, cutOrigin)) {
-                hkNew = std::min(hkNew, tInjected-cutOrigin); 
-            }
         }
 
         // Limit timestep due to hmax
@@ -1952,27 +1937,30 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             }
 
             // Accept point in devices
-            auto [acceptOk, newAcceptBoundStep] = circuit.accept(tSolve, hk);
+            auto [acceptOk, acceptBoundStep, acceptDiscontinuity] = circuit.accept(tSolve, hk);
             if (!acceptOk) {
                 co_yield CoreState::Aborted;
                 co_return;
             }
-            acceptEventTime = tSolve + newAcceptBoundStep;
-
-            // Event requested by accept() (e.g. transition() ramp start/end) becomes the next breakpoint
-            if (acceptEventTime>tSolve && acceptEventTime<breakPoints.at(0)) {
-                breakPoints.at(0) = acceptEventTime;
+            // Discontinuity signalled by accept()
+            if (acceptDiscontinuity>=0 && discontinuity<0) {
                 if (debug>1) {
-                    ss.str(""); ss << acceptEventTime;
-                    Simulator::dbg() << "  Accepted device state sets next break point at t="+ss.str()+".\n";
+                    Simulator::dbg() << "  accept() signalled discontinuity, setting order to 1.\n";
                 }
-                // Redo maximal timestep and cutting with the new break point
-                acceptedHmax = std::min(acceptedHmax, options.tran_fbr*(breakPoints.at(0)-breakPoints.at(1)));
-                hkNew = std::min(hkNew, acceptedHmax);
-                hkUpper = std::min(hkUpper, acceptedHmax);
-                std::tie(hkNew, tSolveNew) = cutTimestep(tSolve, breakPoints.at(0), hkNew, hkUpper, debug);
+                newOrder = 1;
+                pointsSinceLastDiscontinuity = 1;
             }
-
+            // Step bounding requested by accept()
+            if (acceptBoundStep>0) {
+                if (acceptBoundStep<hkNew) {
+                    if (debug>1) {
+                        Simulator::dbg() << "  accept() reduced step to " << acceptBoundStep << ".\n";
+                    }
+                    hkNew = acceptBoundStep;
+                    tSolveNew = tSolve + hkNew;
+                }
+            }
+            
             // Notify subclasses (e.g. PssTranCore) of the accepted point.
             // Pass 'order' (the order used by integCoeffs at this step), not
             // 'newOrder' (the order chosen for the next step).  The PSS
@@ -1984,23 +1972,22 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             // subclass reading getIntegCoeffs()/getPastTimesteps() here sees
             // exactly the state compute() used for this step - not a buffer
             // that has already been advanced past it.
-            auto [onTsAcceptOk, stepBound] = onTimestepAccepted(tSolve, hk, order, errors);
+            auto [onTsAcceptOk, onTsAcceptStepBound] = onTimestepAccepted(tSolve, hk, order, errors);
             if (!onTsAcceptOk) {
                 co_yield CoreState::Aborted;
                 co_return;
             }
             // Step bounding requested by onTimestepAccepted()
-            if (stepBound>0) {
-                if (stepBound<hkNew) {
+            if (onTsAcceptStepBound>0) {
+                if (onTsAcceptStepBound<hkNew) {
                     if (debug>1) {
-                        Simulator::dbg() << "  onTimeStepAccept() reduced step to " << stepBound << ".\n";
+                        Simulator::dbg() << "  onTimeStepAccept() reduced step to " << onTsAcceptStepBound << ".\n";
                     }
-                    hkNew = stepBound;
+                    hkNew = onTsAcceptStepBound;
                     tSolveNew = tSolve + hkNew;
                 }
             }
             
-
             // Write results, starting at tSolve=params.start
             if (tSolve>=params.start-timeRelativeTolerance*tk) {
                 if (params.write && !Simulator::noOutput() && outfile) {

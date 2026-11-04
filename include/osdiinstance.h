@@ -248,7 +248,7 @@ public:
     bool outputBypassCheckCore(Circuit& circuit, CommonData& commons, EvalSetup& evalSetup);
     bool evalCore(Circuit& circuit, CommonData& commons, OsdiSimInfo& simInfo, EvalSetup& evalSetup, ErrorConsumer& errors);
     bool loadCore(Circuit& circuit, CommonData& commons, LoadSetup& loadSetup, ErrorConsumer& errors);
-    double acceptTransitions(const OsdiTransition* tr, double time, double dt, double defaultRamp, bool debug);
+    std::tuple<double, Int> acceptTransitions(const OsdiTransition* tr, double time, double dt, double defaultRamp, bool debug);
 
 protected:
     OsdiFile::OsdiCollapsedNodesIndex collapsedNodesPatternSize() const { return model()->device()->collapsedNodesPatternSize(); };

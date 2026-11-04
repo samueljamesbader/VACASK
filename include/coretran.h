@@ -221,10 +221,6 @@ protected:
     const IntegratorCoeffs& getIntegCoeffs() const { return integCoeffs; }
     const CircularBuffer<double>& getPastTimesteps() const { return pastTimesteps; }
 
-    // Called after NR solver finishes to inject a custom breakpoint
-    // Return value: breakpoint time, discontinuity
-    virtual std::tuple<double, bool> injectBreakpoint(double tSolve) { return std::make_tuple(0, false); };
-
     // Called at every accepted timestep before pastTimesteps and tk are updated
     // Returns ok, step bound. If ok is false abort the analysis.
     virtual std::tuple<bool, double> onTimestepAccepted(double tSolve, double hk, Int order, ErrorConsumer& errors) { return std::make_tuple(true, 0); }
