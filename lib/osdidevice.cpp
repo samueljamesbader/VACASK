@@ -223,7 +223,7 @@ std::tuple<bool,bool> OsdiDevice::writeParameter(OsdiFile::OsdiParameterId osdiI
             auto ptr = (char**)(descriptor_->access(coreInst, coreMod, osdiId, flags));
             auto& src = vwrite->val<const String>();
             // Check for change
-            changed = *ptr && (src != *ptr);
+            changed = !*ptr || (src != *ptr);
             // Free old value and allocate new
             auto [ok, wasGiven] = parameterGiven(osdiId, coreMod, coreInst, s);
             if (!ok) {
