@@ -258,7 +258,10 @@ public:
     void enableTdJacobianCapture(double period, int N, bool noise=false);
 
     // Disable time-domain Jacobian capture
-    void disableTdJacobianCapture() { jacSamplesCollectionEnabled = false; }; 
+    void disableTdJacobianCapture() { jacSamplesCollectionEnabled = false; };
+
+    // Interpolate captured samples to uniformly spaced timepoints, call after a successful shoot
+    void interpolateTdSamples();
 
     // Retrieve stored Jacobians at timepoints
     std::tuple<const Vector<double>&, const Vector<double>&> capturedJacobians() { return std::tie(tdJacG, tdJacC); };
@@ -396,6 +399,9 @@ private:
     // Time-domain Jacobian data, timepoint stride equals nnz
     Vector<double> tdJacG;
     Vector<double> tdJacC;
+
+    // Exact times at which time-domain Jacobians were stored
+    Vector<double> tdJacTimes;
 
     // Time-domain noise modulation values (stride tdJacPoints, one block per slot)
     Vector<double> tdNoiseModulation;

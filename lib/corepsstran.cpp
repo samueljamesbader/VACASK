@@ -392,12 +392,18 @@ std::tuple<bool, double> PssTranCore::postAccept(double tSolve, double hk, Int o
     }
 
     // Time-domain Jacobian collection
-    // Use <= because tolerance at t=0 is 0 and the time difference is also 0. 
+    // First point (t=0) restarts collection
+    if (jacSamplesCollectionEnabled && hk==0) {
+        tdJacPos = 0;
+        tdJacTime = 0;
+    }
+    // Collect if within time tolerance of tdJacTime or after it
     if (
-        jacSamplesCollectionEnabled &&
-        (std::abs(tSolve-tdJacTime)<=timeRelativeTolerance*std::max(tSolve, tdJacTime))
+        jacSamplesCollectionEnabled && tdJacPos<tdJacPoints && (
+            std::abs(tSolve-tdJacTime)<=timeRelativeTolerance*std::max(tSolve, tdJacTime) ||
+            tSolve>tdJacTime
+        )
     ) {
-        // At a breakpoint, store Jacobians
         LoadSetup ls;
         auto nnz = jacobian.nnz();
 
@@ -438,17 +444,35 @@ std::tuple<bool, double> PssTranCore::postAccept(double tSolve, double hk, Int o
             }
         }
 
-        // Advance to next point
+        // Record exact sample time
+        tdJacTimes[tdJacPos] = tSolve;
+
+        // Sample times passed by this step reuse this sample
+        auto pos0 = tdJacPos;
         tdJacPos++;
-        
-        // Finished?
-        if (tdJacPos>=tdJacPoints) {
-            // Finished, reset to start
-            tdJacPos = 0;
-            tdJacTime = 0;
-        } else {
-            // Advance
+        while (tdJacPos<tdJacPoints) {
             tdJacTime = tdJacPeriod/tdJacPoints*tdJacPos;
+            if (
+                std::abs(tSolve-tdJacTime)>timeRelativeTolerance*std::max(tSolve, tdJacTime) &&
+                tSolve<tdJacTime
+            ) {
+                break;
+            }
+            std::copy(tdJacC.data() + nnz*pos0, tdJacC.data() + nnz*(pos0+1), tdJacC.data() + nnz*tdJacPos);
+            std::copy(tdJacG.data() + nnz*pos0, tdJacG.data() + nnz*(pos0+1), tdJacG.data() + nnz*tdJacPos);
+            if (tdNoise) {
+                auto nSlots = tdNoiseModulation.size()/tdJacPoints;
+                for(size_t s=0; s<nSlots; s++) {
+                    tdNoiseModulation[s*tdJacPoints + tdJacPos] = tdNoiseModulation[s*tdJacPoints + pos0];
+                }
+            }
+            tdJacTimes[tdJacPos] = tSolve;
+            tdJacPos++;
+        }
+
+        // Finished, collect nothing until the next first point
+        if (tdJacPos>=tdJacPoints) {
+            tdJacTime = std::numeric_limits<double>::infinity();
         }
     }
     if (jacSamplesCollectionEnabled) {
@@ -615,12 +639,39 @@ void PssTranCore::enableTdJacobianCapture(double period, int N, bool noise) {
         auto nnz = jacobian.nnz();
         tdJacG.assign(tdJacPoints*nnz, 0);
         tdJacC.assign(tdJacPoints*nnz, 0);
+        tdJacTimes.assign(tdJacPoints, 0);
         if (noise) {
             auto nSlots = circuit.noiseModulationSlotsCount();
             tdNoiseModulation.assign(tdJacPoints*nSlots, 0);
             tdNoiseExponent.assign(nSlots, 0);
         }
         jacSamplesCollectionEnabled = true;
+    }
+}
+
+void PssTranCore::interpolateTdSamples() {
+    auto nnz = jacobian.nnz();
+    size_t nSlots = tdNoise ? tdNoiseModulation.size()/tdJacPoints : 0;
+    // Slot k needs only raw data from slots <=k, so going backward works in place
+    for(int k=tdJacPoints-1; k>0; k--) {
+        double t = tdJacPeriod/tdJacPoints*k;
+        double tHi = tdJacTimes[k];
+        if (std::abs(tHi-t)>timeRelativeTolerance*std::max(tHi, t)) {
+            // Last sample at or before t, slots of a reused sample are skipped
+            int lo = k-1;
+            while (tdJacTimes[lo]>t) {
+                lo--;
+            }
+            double w = (t-tdJacTimes[lo])/(tHi-tdJacTimes[lo]);
+            for(decltype(nnz) i=0; i<nnz; i++) {
+                tdJacC[nnz*k + i] = (1-w)*tdJacC[nnz*lo + i] + w*tdJacC[nnz*k + i];
+                tdJacG[nnz*k + i] = (1-w)*tdJacG[nnz*lo + i] + w*tdJacG[nnz*k + i];
+            }
+            for(size_t s=0; s<nSlots; s++) {
+                tdNoiseModulation[s*tdJacPoints + k] = (1-w)*tdNoiseModulation[s*tdJacPoints + lo] + w*tdNoiseModulation[s*tdJacPoints + k];
+            }
+        }
+        tdJacTimes[k] = t;
     }
 }
 

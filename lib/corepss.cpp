@@ -472,6 +472,11 @@ bool PssCore::evaluate(bool atIc, bool noiseModulation, int nPts, ErrorConsumer&
     }
     nPts = static_cast<Int>(1) << static_cast<Int>(p2);
 
+    // Limit timestep to 0.9 sample spacing
+    params.shootParams.maxstep = std::min(params.shootParams.maxstep, 0.9*T0/nPts);
+    params.shootParams.step    = std::min(params.shootParams.step, params.shootParams.maxstep);
+    maxShootingStep_ = params.shootParams.maxstep;
+
     // Needed so noise state is fresh at every timepoint, including t=0
     auto savedEvalnoise = params.shootParams.evalnoise;
     params.shootParams.evalnoise = noiseModulation;
@@ -490,6 +495,7 @@ bool PssCore::evaluate(bool atIc, bool noiseModulation, int nPts, ErrorConsumer&
         // runShoot() sets the error code
         return false;
     }
+    pssTran_.interpolateTdSamples();
     xT = solution.vector();
     phiT_ = pssTran_.phiCurrent();
 
