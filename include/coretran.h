@@ -223,7 +223,7 @@ protected:
 
     // Called at every accepted timestep before pastTimesteps and tk are updated
     // Returns ok, step bound. If ok is false abort the analysis.
-    virtual std::tuple<bool, double> onTimestepAccepted(double tSolve, double hk, Int order, ErrorConsumer& errors) { return std::make_tuple(true, 0); }
+    virtual std::tuple<bool, double> postAccept(double tSolve, double hk, Int order, ErrorConsumer& errors) { return std::make_tuple(true, 0); }
 
 protected:
     TranParameters& params;

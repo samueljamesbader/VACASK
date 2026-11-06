@@ -156,9 +156,8 @@ public:
 
     // Accept the last evaluated solution (commits hidden state)
     // time is the accepted point, dt is the distance from the previously accepted point (0 for OP/DC)
-    // Returns ok, the suggested upper bound on the next timestep (infinity if no bound),
-    // and discontinuity at time (-1 if none)
-    virtual std::tuple<bool, double, Int> accept(Circuit& circuit, double time, double dt) { return std::make_tuple(true, std::numeric_limits<double>::infinity(), -1); };
+    // Returns ok
+    virtual bool accept(Circuit& circuit, double time, double dt) { return true; };
 
     // Reset hidden state (sets up all instances, restores the state set by analog initial)
     // A change of unknowns or sparsity is an error

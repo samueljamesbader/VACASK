@@ -91,6 +91,8 @@ typedef struct SimulatorOptions  {
     Int tran_laggednoise;
     Int tran_extraoct;
     Real tran_noiselte;
+    Real tran_tstimetol;
+    Real tran_bstimetol;
     Int hb_debug;
     Int hb_itl;
     Int hb_itlcont;

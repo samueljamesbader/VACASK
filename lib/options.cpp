@@ -205,6 +205,10 @@ SimulatorOptions::SimulatorOptions() {
                            // The noise contribution is always subtracted from the noisy solution when
                            // performing LTE timestep control. 
                            // Values below 1 can cause convergence problems. 
+    tran_tstimetol = 4;    // transtition corner time tolerance factor wrt. time tolerance (>1)
+    tran_bstimetol = 16;   // bound_step time tolerance factor wrt. time tolerance (>1)
+                           // bound_step below tolerance is ignored
+    
     hb_debug = 0; // >0 = enables debugging
                   // >=1 print iteration type, homotopy information, convergence report
                   // >=2 print continuation mode information
@@ -334,6 +338,8 @@ template<> int Introspection<SimulatorOptions>::setup() {
     registerMember(tran_laggednoise);
     registerMember(tran_extraoct);
     registerMember(tran_noiselte);
+    registerMember(tran_tstimetol);
+    registerMember(tran_bstimetol);
     
     registerMember(hb_debug);
     registerMember(hb_itl);

@@ -480,8 +480,7 @@ bool OperatingPointCore::finalizeSolution(bool finalStep, ErrorConsumer& errors)
         }
     }
     // Accept solution in devices
-    auto [acceptOk, acceptBoundStep, acceptDiscontinuity] = circuit.accept(0.0, 0.0);
-    if (!acceptOk) {
+    if (!circuit.accept(0.0, 0.0)) {
         return false;
     }
     // Write results

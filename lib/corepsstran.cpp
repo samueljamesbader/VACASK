@@ -67,7 +67,7 @@ bool PssTranCore::rebuild(ErrorConsumer& errors) {
 
     // Size the q/qdot/Phi ring buffers for the worst-case order: they need
     // up to 'order' past points plus the current one (order+1 slots), and
-    // onTimestepAccepted() additionally needs a distinct "future" slot to
+    // postAccept() additionally needs a distinct "future" slot to
     // write the new point into before promoting it - so capacity is
     // order+2, matching the same "+2" margin TranCore uses when sizing its
     // own solution/states repositories for the future/current/past window.
@@ -201,9 +201,9 @@ bool PssTranCore::clearTrajectory(ErrorConsumer& errors) {
 
 
 // ----------------------------------------------------------------
-// onTimestepAccepted — inline Phi advancement
+// postAccept — inline Phi advancement
 // ----------------------------------------------------------------
-std::tuple<bool, double> PssTranCore::onTimestepAccepted(double tSolve, double hk, Int order, ErrorConsumer& errors) {
+std::tuple<bool, double> PssTranCore::postAccept(double tSolve, double hk, Int order, ErrorConsumer& errors) {
     // Monodromy computation, performed for timepoints t>0
     if (tSolve>0) {
         // Read-only for the whole function - every use below (leadingCoeff(),

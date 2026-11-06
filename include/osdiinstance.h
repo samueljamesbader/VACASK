@@ -62,18 +62,74 @@ typedef struct OsdiTransitionEvent {
     double vend;
 } OsdiTransitionEvent;
 
+// Transition ramp, flat if vstart==vend
+struct OsdiTransitionRamp {
+    double tstart {0.0};
+    double vstart {0.0};
+    double tend {0.0};
+    double vend {0.0};
+    bool breakAtEnd {false};
+
+    // Ramp value at time x
+    double value(double x) const {
+        if (x>=tend) {
+            return vend;
+        } else if (x<=tstart) {
+            return vstart;
+        } else {
+            return vstart + (x-tstart)*(vend-vstart)/(tend-tstart);
+        }
+    };
+
+    // Flat ramp at value v starting at time t
+    void reset(double v, double t) {
+        vstart = vend = v;
+        tstart = tend = t;
+        breakAtEnd = false;
+    };
+
+    // Start a new ramp (LRM 4.5.8, Figures 4-7 to 4-12)
+    // defaultTime is used for zero rise/fall time
+    void apply(const OsdiTransitionEvent& e, double defaultTime) {
+        auto ti = e.tstart;
+        auto vi = value(ti);
+        auto vnew = e.vend;
+        // Previous ramp finished, flatten it
+        if (ti>=tend) {
+            vstart = vend;
+        }
+        // No change (not covered by the LRM)
+        if (vnew==vi) {
+            vstart = vend = vi;
+            tstart = tend = ti;
+            breakAtEnd = false;
+            return;
+        }
+        bool up = vnew>vi;
+        bool rising = vend>vstart;
+        auto origin = (up==rising) ? vstart : vend;
+        auto T = up ? e.tr : e.tf;
+        if (T==0) {
+            T = defaultTime;
+            breakAtEnd = false;
+        } else {
+            breakAtEnd = true;
+        }
+        vstart = origin;
+        vend = vnew;
+        tstart = ti - (vi-origin)/(vnew-origin)*T;
+        tend = tstart + T;
+    };
+};
+
 // Simulator side state of one transition() call site (used only by tran)
 struct OsdiTransitionState {
     // Queue of posted transitions, latest at(0), oldest at(valueCount()-1)
     // Sorted by tstart, latest has the largest tstart
     CircularBuffer<OsdiTransitionEvent> queue;
 
-    // Ramp in progress, flat if vstart==vend
-    double tstart {0.0};
-    double vstart {0.0};
-    double tend {0.0};
-    double vend {0.0};
-    bool breakAtEnd {false};
+    // Ramp in progress
+    OsdiTransitionRamp ramp;
 
     bool empty() const { return queue.valueCount()==0; };
     const OsdiTransitionEvent& first() const { return queue.at(queue.valueCount()-1); };
@@ -104,56 +160,45 @@ struct OsdiTransitionState {
         }
     };
 
-    // Ramp value at time x
-    double rampValue(double x) const {
-        if (x>=tend) {
-            return vend;
-        } else if (x<=tstart) {
-            return vstart;
-        } else {
-            return vstart + (x-tstart)*(vend-vstart)/(tend-tstart);
+    // Process posted transition ex (ex.tstart<0 if none) and queued transitions due at time
+    // Applies them to ramp r, queue is updated only if modify is true
+    void procQueue(const OsdiTransitionEvent& ex, OsdiTransitionRamp& r, double time, double res, double defaultTime, bool modify) {
+        // Delete entries starting at or after ex
+        if (modify && ex.tstart>=0) {
+            truncate(ex.tstart);
+        }
+        // Apply due entries starting before ex, oldest first
+        size_t nApplied = 0;
+        for(auto k=static_cast<HistoryDepthIndexDelta>(queue.valueCount())-1; k>=0; k--) {
+            const auto& e = queue.at(k);
+            if (e.tstart>time+res) {
+                break;
+            }
+            if (ex.tstart>=0 && e.tstart>=ex.tstart) {
+                break;
+            }
+            r.apply(e, defaultTime);
+            nApplied++;
+        }
+        if (modify) {
+            for(size_t i=0; i<nApplied; i++) {
+                removeOldest();
+            }
+        }
+        // Apply ex now if due, otherwise enqueue it
+        if (ex.tstart>=0) {
+            if (ex.tstart<=time+res) {
+                r.apply(ex, defaultTime);
+            } else if (modify) {
+                append(ex);
+            }
         }
     };
 
     // Clear queue, flat ramp at value v starting at time t
     void reset(double v, double t) {
         queue.clear();
-        vstart = vend = v;
-        tstart = tend = t;
-        breakAtEnd = false;
-    };
-
-    // Start a new ramp (LRM 4.5.8, Figures 4-7 to 4-11)
-    // defaultTime is used for zero rise/fall time
-    void apply(const OsdiTransitionEvent& e, double defaultTime) {
-        auto ti = e.tstart;
-        auto vi = rampValue(ti);
-        auto vnew = e.vend;
-        // Previous ramp finished, flatten it
-        if (ti>=tend) {
-            vstart = vend;
-        }
-        // No change (not covered by the LRM)
-        if (vnew==vi) {
-            vstart = vend = vi;
-            tstart = tend = ti;
-            breakAtEnd = false;
-            return;
-        }
-        bool up = vnew>vi;
-        bool rising = vend>vstart;
-        auto origin = (up==rising) ? vstart : vend;
-        auto T = up ? e.tr : e.tf;
-        if (T==0) {
-            T = defaultTime;
-            breakAtEnd = false;
-        } else {
-            breakAtEnd = true;
-        }
-        vstart = origin;
-        vend = vnew;
-        tstart = ti - (vi-origin)/(vnew-origin)*T;
-        tend = tstart + T;
+        ramp.reset(v, t);
     };
 };
 
@@ -248,7 +293,7 @@ public:
     bool outputBypassCheckCore(Circuit& circuit, CommonData& commons, EvalSetup& evalSetup);
     bool evalCore(Circuit& circuit, CommonData& commons, OsdiSimInfo& simInfo, EvalSetup& evalSetup, ErrorConsumer& errors);
     bool loadCore(Circuit& circuit, CommonData& commons, LoadSetup& loadSetup, ErrorConsumer& errors);
-    std::tuple<double, Int> acceptTransitions(const OsdiTransition* tr, double time, double dt, double defaultRamp, bool debug);
+    void acceptTransitions(const OsdiTransition* tr, double time, double dt, double defaultRamp, double tolFact, bool debug);
 
 protected:
     OsdiFile::OsdiCollapsedNodesIndex collapsedNodesPatternSize() const { return model()->device()->collapsedNodesPatternSize(); };

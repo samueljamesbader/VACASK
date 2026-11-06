@@ -573,7 +573,7 @@ bool OsdiDevice::evalAndLoad(Circuit& circuit, CommonData& commons, EvalSetup* e
     return true;
 }
 
-std::tuple<bool, double, Int> OsdiDevice::accept(Circuit& circuit, double time, double dt) {
+bool OsdiDevice::accept(Circuit& circuit, double time, double dt) {
     // Called only if device has hidden state (see Circuit::accept())
     OsdiSimInfo simInfo {};
     simInfo.abstime = time;
@@ -582,23 +582,18 @@ std::tuple<bool, double, Int> OsdiDevice::accept(Circuit& circuit, double time, 
     bool hasTransitions = transitionCount()>0;
     auto& opt = circuit.simulatorOptions().core();
     bool debug = opt.tran_debug>0;
-    double boundStep = std::numeric_limits<double>::infinity();
-    Int discontinuity = -1;
+    auto res = circuit.simulatorOptions().core().tran_tstimetol*timeRelativeTolerance*time;
     for(auto model : models()) {
         auto coreMod = static_cast<OsdiModel*>(model)->core();
         for(auto instance : model->instances()) {
             auto osdiInstance = static_cast<OsdiInstance*>(instance);
             descriptor_->accept(osdiInstance->core(), coreMod, &simInfo);
             if (hasTransitions) {
-                auto [instBoundStep, instDiscontinuity] = osdiInstance->acceptTransitions(tr, time, dt, opt.tran_dflramp, debug);
-                boundStep = std::min(boundStep, instBoundStep);
-                if (instDiscontinuity>=0 && (discontinuity<0 || instDiscontinuity<discontinuity)) {
-                    discontinuity = instDiscontinuity;
-                }
+                osdiInstance->acceptTransitions(tr, time, dt, opt.tran_dflramp, res, debug);
             }
         }
     }
-    return std::make_tuple(true, boundStep, discontinuity);
+    return true;
 }
 
 bool OsdiDevice::reset(Circuit& circuit, CommonData& commons, DeviceRequests* devReq, Status& s) {

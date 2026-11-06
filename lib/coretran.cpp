@@ -215,6 +215,37 @@ double globalDbg[][2] = { // time v
 int nGlobalDbg = sizeof(globalDbg)/(sizeof(double)*2);
 */
 
+// breakpoint
+// - in future
+// - forces a point, discontinuity(1)
+// - breakpoints close together are merged
+// - track previous and next breakpoint
+// - at least fbr points between consecutive breakpoints
+// - used for signal corners that are known in advance TODO
+//
+// bound_step
+// - bounds a step
+// - no discontinuity
+// - forces a point in most cases if applied consistently
+// - used by Verilog-A, also used for PSS timepoint forcing during recording of Jacobians
+// - if next point close to a breakpoint, cut step TODO
+// - if small, ignore TODO
+//
+// discontinuity
+// - reduces order to 1
+// - if points count since last discontinuity are <3, reject, cut timestep
+//   goal is to have 3 points: previous discontinuity, intermediate point, next discontinuity
+//   TODO
+//
+// Order
+// - solve
+// - optional final step evaluation
+// - accept()
+// - postAccept()
+//   - returns bound_step
+// Breakpoint and discontinuity are not allowed in accept() and postAccept() 
+// because the point is already accepted and timestep cannot be changed/reverted anymore. 
+
 Id TranCore::icmodeOp = Id::createStatic("op");
 Id TranCore::icmodeUic = Id::createStatic("uic"); 
 Id TranCore::noiseZoh = Id::createStatic("zoh"); 
@@ -1116,14 +1147,13 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     }
 
     // Accept point at t=0 in devices
-    auto [initAcceptOk, initAcceptBoundStep, initAcceptDiscontinuity] = circuit.accept(0.0, 0.0);
-    if (!initAcceptOk) {
+    if (!circuit.accept(0.0, 0.0)) {
         co_yield CoreState::Aborted;
         co_return;
     }
     
-    // Call onTimeStepAccepted for point at t=0
-    auto [onTsAcceptOk0, onTsAcceptStepBound0] = onTimestepAccepted(0.0, 0.0, 1, errors);
+    // Call postAccept for point at t=0
+    auto [onTsAcceptOk0, onTsAcceptStepBound0] = postAccept(0.0, 0.0, 1, errors);
     if (!onTsAcceptOk0) {
         co_yield CoreState::Aborted;
         co_return;
@@ -1218,11 +1248,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
     if (options.tran_ffmax>0 && esInit.data.maxFreq>0) { 
         h0 = std::min(h0, options.tran_ffmax/(2*esInit.data.maxFreq));
     }
-    // Limit by accept() bound
-    if (initAcceptBoundStep>0) {
-        h0 = std::min(h0, initAcceptBoundStep);
-    }
-    // Limit by onTimestepAccepted() bound
+    // Limit by postAccept() bound
     if (onTsAcceptStepBound0>0) {
         h0 = std::min(h0, onTsAcceptStepBound0);
     }
@@ -1773,6 +1799,21 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             }
         }
 
+        // If breakpoint reached at accepted point, 
+        // check if we have at least 3 points since last discontinuity. 
+        // The current point does not count yet. 
+        // Note that this is no way to compare floats, 
+        // but we set tSolve to breakPoints.at(0) when we 
+        // reached breakPoints.at(0) so it should be OK. 
+        if (accept && tSolve == breakPoints.at(0) && pointsSinceLastDiscontinuity<2) {
+            // Halve the step to produce one extra point, reject
+            accept = false;
+            hkNew = hkNew/2;
+            if (debug>1) {
+                Simulator::dbg() << "  Breakpoint too soon after discontinuity, rejecting point.\n";
+            }
+        }
+        
         // 
         // Beyond this point we are no longer allowed to change accept
         // 
@@ -1843,7 +1884,8 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
         }
 
         // Limit timestep due to requests from instances
-        if (boundStep>0) {
+        // Prevent step bounding if it means a very small step
+        if (boundStep>0 && boundStep>options.tran_bstimetol*timeRelativeTolerance*tSolve) {
             if (debug>1 && boundStep<hkNew) {
                 ss.str(""); ss << boundStep;
                 Simulator::dbg() << "  Instance(s) limit timestep to dt="+ss.str()+".\n";
@@ -1937,30 +1979,11 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             }
 
             // Accept point in devices
-            auto [acceptOk, acceptBoundStep, acceptDiscontinuity] = circuit.accept(tSolve, hk);
-            if (!acceptOk) {
+            if (!circuit.accept(tSolve, hk)) {
                 co_yield CoreState::Aborted;
                 co_return;
             }
-            // Discontinuity signalled by accept()
-            if (acceptDiscontinuity>=0 && discontinuity<0) {
-                if (debug>1) {
-                    Simulator::dbg() << "  accept() signalled discontinuity, setting order to 1.\n";
-                }
-                newOrder = 1;
-                pointsSinceLastDiscontinuity = 1;
-            }
-            // Step bounding requested by accept()
-            if (acceptBoundStep>0) {
-                if (acceptBoundStep<hkNew) {
-                    if (debug>1) {
-                        Simulator::dbg() << "  accept() reduced step to " << acceptBoundStep << ".\n";
-                    }
-                    hkNew = acceptBoundStep;
-                    tSolveNew = tSolve + hkNew;
-                }
-            }
-            
+
             // Notify subclasses (e.g. PssTranCore) of the accepted point.
             // Pass 'order' (the order used by integCoeffs at this step), not
             // 'newOrder' (the order chosen for the next step).  The PSS
@@ -1972,13 +1995,14 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             // subclass reading getIntegCoeffs()/getPastTimesteps() here sees
             // exactly the state compute() used for this step - not a buffer
             // that has already been advanced past it.
-            auto [onTsAcceptOk, onTsAcceptStepBound] = onTimestepAccepted(tSolve, hk, order, errors);
+            auto [onTsAcceptOk, onTsAcceptStepBound] = postAccept(tSolve, hk, order, errors);
             if (!onTsAcceptOk) {
                 co_yield CoreState::Aborted;
                 co_return;
             }
-            // Step bounding requested by onTimestepAccepted()
-            if (onTsAcceptStepBound>0) {
+            // Step bounding requested by postAccept()
+            // Prevent step bounding if it means a very small step
+            if (onTsAcceptStepBound>0 && onTsAcceptStepBound>options.tran_bstimetol*timeRelativeTolerance*tSolve) {
                 if (onTsAcceptStepBound<hkNew) {
                     if (debug>1) {
                         Simulator::dbg() << "  onTimeStepAccept() reduced step to " << onTsAcceptStepBound << ".\n";

@@ -42,7 +42,7 @@
 //   For l = 0, 1, ..., pss_itl-1 (pss_itl attempts total):
 //
 //     Shoot: set solution = x0, run pssTran_ for T0 seconds.
-//            pssTran_ collects G(t) and C(t) via onTimestepAccepted().
+//            pssTran_ collects G(t) and C(t) via postAccept().
 //            At end: xT = solution.
 //
 //     Residual: Fp = x0 - xT

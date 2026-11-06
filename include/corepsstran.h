@@ -34,7 +34,7 @@
 //
 // Integration strategy:
 //
-//   onTimestepAccepted() is called by TranCore at each accepted step with
+//   postAccept() is called by TranCore at each accepted step with
 //   jacobian holding the factored Alr_k = G_k + alpha_k * C_k.
 //
 //   1. Alr_k: copied from jacobian.data() directly — no re-evaluation.
@@ -57,7 +57,7 @@
 // (the period sensitivity dxT/dT, theory/pss.md "Computing Psi_T") is a
 // property of the LAST accepted step only, not something to accumulate over
 // the whole shoot - so it is computed once, on demand, by computePsiT(),
-// instead of at every onTimestepAccepted() call (which would cost every
+// instead of at every postAccept() call (which would cost every
 // step of the shoot an extra n-sized solve for a value nothing reads until
 // the shoot is over). computePsiT() differentiates the last step's LMS
 // coefficients with respect to its own step size using the generic,
@@ -65,7 +65,7 @@
 // a_{-1}, a_i, b_i to h_k"), applied to a fresh copy of TranCore's own
 // integCoeffs member (getIntegCoeffs()) taken at that point - it still
 // holds exactly the last accepted step's coefficients, untouched since
-// onTimestepAccepted() returned for that step.
+// postAccept() returned for that step.
 //
 // Memory:
 //   phiHist_, qHist_, qDotHist_: fixed-capacity ring buffers (maxOrder+2
@@ -247,7 +247,7 @@ public:
 
     // State x1 at the first accepted timepoint of the shoot (index 0 is the
     // ground bucket, same convention as the solution/x0 vectors). Valid after
-    // the first onTimestepAccepted() call since the last clearTrajectory().
+    // the first postAccept() call since the last clearTrajectory().
     // Used by PssCore to estimate the phase vector alpha ~= (x1-x0)/h0.
     const Vector<double>& firstStepX() const { return firstStepX_; };
 
@@ -280,7 +280,7 @@ protected:
     // the factored Alr_k = G_k + alpha_k * C_k from the NR solve.
     // Evaluates C_k, advances Phi through one BDF LMS step using a block
     // solve directly into phiHist_'s future slot, then advance()s it.
-    virtual std::tuple<bool, double> onTimestepAccepted(double tSolve, double hk, Int order, ErrorConsumer& errors) override;
+    virtual std::tuple<bool, double> postAccept(double tSolve, double hk, Int order, ErrorConsumer& errors) override;
 
 private:
     // Record of data needed for backward adjoint integration at each accepted step
@@ -297,7 +297,7 @@ private:
     // it is scaled and accumulated into the new Phi.
     Vector<double> rhs_colbuf;
 
-    // Scratch coefficients for onTimestepAccepted(), reused across calls and
+    // Scratch coefficients for postAccept(), reused across calls and
     // resized (not reallocated - same size in, no-op) to the current order
     // each time; a copy is taken into StepRecord for the accepted step.
     Vector<double> gammaC_;
@@ -311,14 +311,14 @@ private:
     Vector<double> psiCurrent_;
 
     // State at the first accepted timepoint of the shoot, and its step size.
-    // Captured once per shoot (see onTimestepAccepted()), reset by clearTrajectory().
+    // Captured once per shoot (see postAccept()), reset by clearTrajectory().
     Vector<double> firstStepX_;
     double         firstStepH_ {0.0};
 
     // Ring buffer of past Phi matrices, fixed capacity (worst-case order + 2,
     // sized and pre-resized-to-n×n in rebuild(), like qHist_/qDotHist_).
     // phiHist_.at(0) is the current PhiT (see phiCurrent()); at(i) for i>=1
-    // is Phi from i steps back. onTimestepAccepted() builds the new Phi
+    // is Phi from i steps back. postAccept() builds the new Phi
     // directly into the "future" slot (at(-1)) and solves it in place, then
     // advance()s - no separate current-Phi member, no snapshot-and-push.
     // Every slot is seeded to Identity in clearTrajectory() (Phi(t0)=I
@@ -327,32 +327,32 @@ private:
     CircularBuffer<DenseMatrix<double>> phiHist_;
 
     // Factored Alr = G + alpha*C from the most-recent accepted step.
-    // Rebuilt in onTimestepAccepted(), reused in computePsiT() as J_N.
+    // Rebuilt in postAccept(), reused in computePsiT() as J_N.
     // Same sparsity as jacobian.
     CSCRealMatrix lastAlr_;
     std::unique_ptr<RealSparseSolver> lastAlrSolver_;
 
     // Scratch matrix for the unscaled reactive Jacobian C_k.
-    // Filled by a single evalAndLoad pass in onTimestepAccepted().
+    // Filled by a single evalAndLoad pass in postAccept().
     // Used to form the Phi RHS columns.  Same sparsity as jacobian.
     CSCRealMatrix scratchC_;
 
     // Ring buffers of past reactive Jacobians C_k and resistive Jacobians
     // G_k = A_k - alpha_k * C_k (nnz-length raw CSC data arrays). Same
     // fixed-capacity/future-slot-then-advance() pattern as qHist_/qDotHist_
-    // below: onTimestepAccepted() copies C_k straight from jacobian.data()
+    // below: postAccept() copies C_k straight from jacobian.data()
     // into cHistData_'s future slot (plain std::copy, not an accumulating
     // evalAndLoad target, so no zeroing needed first - see clearTrajectory()/
-    // onTimestepAccepted()), computes G_k straight into gHistData_'s future
+    // postAccept()), computes G_k straight into gHistData_'s future
     // slot, then advance()s both.
     VectorRepository<double> cHistData_;
     VectorRepository<double> gHistData_;
 
     // Ring buffers of past reactive residuals q_k and their derivatives
     // qdot_k. Fixed capacity (worst-case order + 2, sized in rebuild()) so
-    // onTimestepAccepted() can write q_{k+1}/qdot_{k+1} straight into the
+    // postAccept() can write q_{k+1}/qdot_{k+1} straight into the
     // buffers' own "future" slot (at(-1)) with no extra copy, then just
-    // advance() - see onTimestepAccepted(). qHist_.at(0) / qDotHist_.at(0)
+    // advance() - see postAccept(). qHist_.at(0) / qDotHist_.at(0)
     // after the shoot's last call are q_N / qdot_N; at(i+1) is q_{N-1-i} /
     // qdot_{N-1-i} - exactly the history computePsiT() needs.
     VectorRepository<double> qHist_;
@@ -360,7 +360,7 @@ private:
 
     // Step size h_k of the most-recent accepted step. TranCore's own
     // integCoeffs member (read via getIntegCoeffs()) stays valid and
-    // unchanged for that same step from the moment onTimestepAccepted()
+    // unchanged for that same step from the moment postAccept()
     // returns until the next run() - nothing recomputes it in between - so
     // computePsiT() can copy it fresh, once, right when it needs to mutate
     // it (computeSensitivities()/scaleDifferentiatorSensitivities()); no
@@ -368,7 +368,7 @@ private:
     // needed, only this step size (IntegratorCoeffs has no hk() accessor).
     double lastStepH_ {0.0};
 
-    // True once onTimestepAccepted() has successfully processed at least
+    // True once postAccept() has successfully processed at least
     // one step after the last clearTrajectory() call.
     bool phiValid_;
 
