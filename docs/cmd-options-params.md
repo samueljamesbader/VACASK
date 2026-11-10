@@ -1,7 +1,8 @@
 # Parameter Handling Options
 
 These options control what the simulator does with parameters written on a model
-or instance that the corresponding master does not declare.
+or instance that the corresponding master does not declare, and how Verilog-A
+models seed their random number generators.
 
 ## Undeclared parameters
 
@@ -38,3 +39,19 @@ endc
 Relaxing the check is a compatibility measure, not a correctness one. A dropped
 parameter that does matter produces wrong results instead of a stop, so prefer
 `"warn"` over `"ignore"` and read what it reports.
+
+## Verilog-A random seed
+
+| Name | Type | Default | Allowed | Description |
+|------|------|---------|---------|-------------|
+| `va_seed` | integer | 0 | any | Simulator seed for the random number generators of Verilog-A models. |
+
+Each instance gets its own seed, computed from `va_seed` and the instance's
+hierarchical name (see [Instance Hierarchy](cir-hier.md)). Instances therefore
+produce different random sequences, and a given `va_seed` gives the same sequences
+from run to run. The sequences can differ between platforms because the hash
+function comes from the C++ standard library.
+
+The seed is passed to device models via the OSDI interface, so `va_seed` is a
+mapping-affecting option (see [Options with Special Behavior](cmd-options-special.md)).
+Changing it sets up the devices again before the next analysis.

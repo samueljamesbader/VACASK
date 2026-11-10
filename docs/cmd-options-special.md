@@ -6,7 +6,7 @@ Most options take effect simply by being applied before the next analysis. A sub
 
 The following options are passed to device models via the OSDI interface and may influence whether a device collapses internal nodes:
 
-`tnom`, `temp`, `gmin`, `gdev`, `minr`, `scale`, `reltol`, `vntol`, `abstol`, `chgtol`, `fluxtol`
+`tnom`, `temp`, `gmin`, `gdev`, `minr`, `scale`, `reltol`, `vntol`, `abstol`, `chgtol`, `fluxtol`, `va_seed`
 
 When any of these changes, the simulator re-evaluates node collapsing for all devices before the next analysis. If the collapsing pattern differs from the previous elaboration the system of equations is rebuilt.
 

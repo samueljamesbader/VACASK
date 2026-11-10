@@ -107,6 +107,7 @@ typedef struct SimulatorOptions  {
     Int omp_evchunk;
     Id omp_evsched;
     Id unknownparam;
+    Int va_seed;
     Id rawfile;
     Int strictoutput;
     Int strictsave;

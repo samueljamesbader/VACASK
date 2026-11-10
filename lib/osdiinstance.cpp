@@ -352,6 +352,11 @@ std::tuple<bool, bool, bool> OsdiInstance::setupWrapper(Circuit& circuit, OsdiSi
         
         // Call setup_instance(), interpret status
         initInfo.flags = (forceHiddenState || checkFlags(Instance::Flags::NeedsInit)) ? INIT_HIDDEN_STATE : 0;
+        
+        // Random generator seed from va_seed and the hierarchical name (string, not Id index)
+        auto seedHash = hash_val(circuit.simulatorOptions().core().va_seed, std::string_view(name().c_str()));
+        initInfo.entity_seed = static_cast<uint32_t>(seedHash ^ (seedHash >> 32));
+        
         model()->device()->descriptor()->setup_instance(static_cast<void*>(&handle), core(), model()->core(), temp, connectedTerminalCount, &sp, &initInfo);
         auto setupOk = model()->device()->processInitInfo(circuit, initInfo, "Instance", name(), devReq, s);
         if (!setupOk) {

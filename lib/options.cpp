@@ -230,6 +230,7 @@ SimulatorOptions::SimulatorOptions() {
 
     unknownparam = unknownparamError; // error, warn, or ignore
                                       // how to handle a model/instance parameter the master does not declare
+    va_seed = 0; // simulator seed for Verilog-A random number generators
     rawfile = "binary"; // ascii or binary
     strictoutput = 2; // 0 = leave output files in place after error, 
                       // 1 = delete output files on error
@@ -358,6 +359,7 @@ template<> int Introspection<SimulatorOptions>::setup() {
     registerMember(omp_evsched);
     
     registerMember(unknownparam);
+    registerMember(va_seed);
 
     registerMember(rawfile);
     registerMember(strictoutput);
@@ -388,7 +390,8 @@ bool SimulatorOptions::staticInitialize() {
         Id::createStatic("vntol"), 
         Id::createStatic("abstol"), 
         Id::createStatic("chgtol"), 
-        Id::createStatic("fluxtol"), 
+        Id::createStatic("fluxtol"),
+        Id::createStatic("va_seed"),
     } ) {
         auto [ndx, found] = Introspection<SimulatorOptions>::index(it);
         mappingAffectingOptions.insert({it, static_cast<ParameterIndex>(ndx)});
