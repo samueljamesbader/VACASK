@@ -1,0 +1,146 @@
+Uniformly distributed random integers with $dist_uniform
+
+// $dist_uniform(seed, start, end) returns a random integer uniformly
+// distributed over the closed interval [start, end]. The seed variable is
+// the generator state, every call advances it. Because the seed variables
+// are read before they are assigned, they are hidden state variables kept
+// from the last accepted point. OpenVAF detects such variables only when
+// the -s option is given (passed via the cmdline parameter of the load
+// directive). Every point of the op sweep therefore produces new random
+// numbers. The seeds are initialized in analog initial.
+//
+// The du module outputs four random sequences as voltages of nodes a-d.
+//
+// a: $dist_uniform over [-5, 7]
+// b: $dist_uniform over [0, 1]
+// c: $dist_uniform over [4, 4], always returns 4 without advancing the seed
+// d: $dist_uniform over [0, 999]
+//
+// The sweep has 100000 points. The test checks that the values are integers
+// in the closed interval, that both interval ends are reached, and that the
+// distribution of the values and of the pairs of consecutive values is
+// uniform (chi-square test).
+
+ground 0
+
+load "du.va" cmdline=["-s"]
+
+model vsrc vsource
+model du du
+
+vin (in 0) vsrc dc=0
+x1 (a b c d) du
+
+control
+  abort always
+
+  sweep pt instance="vin" parameter="dc" from=0 to=99999 mode="lin" points=99999
+    analysis dc1 op
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "du.va" <<<FILE
+`include "disciplines.vams"
+
+module du(a, b, c, d);
+    output a, b, c, d;
+    electrical a, b, c, d;
+
+    // Seed variables
+    integer s1, s2, s3, s4;
+
+    analog initial begin
+        s1 = 1;
+        s2 = 2;
+        s3 = 3;
+        s4 = 4;
+    end
+
+    analog begin
+        V(a) <+ $dist_uniform(s1, -5, 7);
+        V(b) <+ $dist_uniform(s2, 0, 1);
+        V(c) <+ $dist_uniform(s3, 4, 4);
+        V(d) <+ $dist_uniform(s4, 0, 999);
+    end
+endmodule
+>>>FILE
+
+embed "runme.py" <<<FILE
+from vacask.rawfile import rawread
+from vacask.runtest import *
+import numpy as np
+import sys
+
+# Hidden state is only described by OSDI 0.5 modules
+skipUnlessOsdi(5, "du.osdi", "hidden state")
+
+tests = []
+
+def check(name, status):
+    tests.append(status)
+    print(name, status)
+
+dc1 = rawread('dc1.raw').get()
+npts = 100000
+
+# Chi-square critical values at 0.1% significance for given degrees of freedom
+chi2crit = { 1: 10.83, 3: 16.27, 12: 32.91, 168: 230.38, 999: 1142.85 }
+
+def chi2(hist):
+    expected = hist.sum()/hist.size
+    return ((hist-expected)**2/expected).sum()
+
+# (node, start, end)
+cases = [ ('a', -5, 7), ('b', 0, 1), ('d', 0, 999) ]
+
+x = { n: dc1[n].real for n in ['a', 'b', 'c', 'd'] }
+
+check("Number of points", len(x['a'])==npts)
+
+for n, lo, hi in cases:
+    v = x[n]
+    nv = hi-lo+1
+    check(f"{n}: values are integers", (v==np.round(v)).all())
+    check(f"{n}: values in [{lo}, {hi}]", ((v>=lo) & (v<=hi)).all())
+    check(f"{n}: both ends reached", v.min()==lo and v.max()==hi)
+
+    # Distribution of values
+    k = v.astype(np.int64)-lo
+    c2 = chi2(np.bincount(k, minlength=nv))
+    check(f"{n}: values uniform (chi2={c2:.2f})", c2<chi2crit[nv-1])
+
+    # Distribution of pairs of consecutive values
+    if nv*nv<=npts/10:
+        c2 = chi2(np.bincount(k[:-1]*nv+k[1:], minlength=nv*nv))
+        check(f"{n}: consecutive pairs uniform (chi2={c2:.2f})", c2<chi2crit[nv*nv-1])
+
+# Interval with start==end
+check("c: start==end returns start", (x['c']==4).all())
+
+if isTest():
+    sys.exit(not all(tests))
+else:
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, len(cases), figsize=(12, 4))
+    fig.suptitle('$dist_uniform histograms, 100000 samples')
+    for ax, (n, lo, hi) in zip(axes, cases):
+        nv = hi-lo+1
+        hist = np.bincount(x[n].astype(np.int64)-lo, minlength=nv)
+        vals = np.arange(lo, hi+1)
+        if nv<=20:
+            ax.bar(vals, hist, width=0.8)
+            ax.set_xticks(vals)
+        else:
+            ax.stairs(hist, np.arange(lo, hi+2)-0.5)
+        ax.axhline(npts/nv, color='k', linestyle='--', label='expected')
+        ax.set_title(f'[{lo}, {hi}]')
+        ax.set_xlabel('value')
+        ax.set_ylabel('count')
+        ax.set_ylim(0, 1.2*hist.max())
+        ax.legend(loc='lower right')
+        ax.grid(True)
+    fig.tight_layout()
+    plt.show()
+>>>FILE

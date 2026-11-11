@@ -1,0 +1,162 @@
+Normally distributed random integers with $dist_normal
+
+// $dist_normal(seed, mean, standard_deviation) returns a random integer,
+// a normally distributed value rounded to the nearest integer. The seed
+// variable is the generator state, every call advances it. Because the seed
+// variables are read before they are assigned, they are hidden state
+// variables kept from the last accepted point. OpenVAF detects such
+// variables only when the -s option is given (passed via the cmdline
+// parameter of the load directive). Every point of the op sweep therefore
+// produces new random numbers. The seeds are initialized in analog initial.
+//
+// The dn module outputs four random sequences as voltages of nodes a-d.
+//
+// a: $dist_normal with mean 10 and standard deviation 3
+// b: $dist_normal with mean -100 and standard deviation 1000
+// c: $dist_normal with standard deviation 0, always returns the mean 4
+// d: $dist_normal with mean -3 and standard deviation 2
+//
+// The sweep has 100000 points. The test checks that the values are integers,
+// that their mean and standard deviation match, that the distribution
+// matches the rounded normal distribution (chi-square test), and that
+// consecutive values are uncorrelated.
+
+ground 0
+
+load "dn.va" cmdline=["-s"]
+
+model vsrc vsource
+model dn dn
+
+vin (in 0) vsrc dc=0
+x1 (a b c d) dn
+
+control
+  abort always
+
+  sweep pt instance="vin" parameter="dc" from=0 to=99999 mode="lin" points=99999
+    analysis dc1 op
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "dn.va" <<<FILE
+`include "disciplines.vams"
+
+module dn(a, b, c, d);
+    output a, b, c, d;
+    electrical a, b, c, d;
+
+    // Seed variables
+    integer s1, s2, s3, s4;
+
+    analog initial begin
+        s1 = 1;
+        s2 = 2;
+        s3 = 3;
+        s4 = 4;
+    end
+
+    analog begin
+        V(a) <+ $dist_normal(s1, 10, 3);
+        V(b) <+ $dist_normal(s2, -100, 1000);
+        V(c) <+ $dist_normal(s3, 4, 0);
+        V(d) <+ $dist_normal(s4, -3, 2);
+    end
+endmodule
+>>>FILE
+
+embed "runme.py" <<<FILE
+from vacask.rawfile import rawread
+from vacask.runtest import *
+import numpy as np
+import math
+import sys
+
+# Hidden state is only described by OSDI 0.5 modules
+skipUnlessOsdi(5, "dn.osdi", "hidden state")
+
+tests = []
+
+def check(name, status):
+    tests.append(status)
+    print(name, status)
+
+dc1 = rawread('dc1.raw').get()
+npts = 100000
+
+# Normal cumulative distribution function
+def cdf(x, mu, sd):
+    return 0.5*(1+math.erf((x-mu)/(sd*math.sqrt(2))))
+
+# Bin edges at half-integers, bins are w integers wide and cover mean+-3.5sd,
+# the tails are merged into the first and the last bin
+def bins(mu, sd, w):
+    return np.arange(math.floor(mu-3.5*sd), math.ceil(mu+3.5*sd)+w, w)-0.5
+
+# Probabilities of bins for rounded normal distribution
+def probs(edges, mu, sd):
+    return np.diff([0]+[cdf(e, mu, sd) for e in edges]+[1])
+
+# Chi-square critical value at 0.1% significance (Wilson-Hilferty approximation)
+def chi2crit(dof):
+    return dof*(1-2/(9*dof)+3.090*math.sqrt(2/(9*dof)))**3
+
+# Histogram of values in bins defined by edges
+def hist(v, edges):
+    return np.bincount(np.searchsorted(edges, v), minlength=len(edges)+1)
+
+# (node, mean, standard deviation, bin width)
+cases = [ ('a', 10, 3, 1), ('b', -100, 1000, 100), ('d', -3, 2, 1) ]
+
+x = { n: dc1[n].real for n in ['a', 'b', 'c', 'd'] }
+
+check("Number of points", len(x['a'])==npts)
+
+for n, mu, sd, w in cases:
+    v = x[n]
+    check(f"{n}: values are integers", (v==np.round(v)).all())
+
+    # Mean within 4 standard errors
+    m = v.mean()
+    check(f"{n}: mean (m={m:.4g})", abs(m-mu)<4*sd/math.sqrt(npts))
+
+    # Rounding adds variance 1/12, standard deviation within 4 standard errors
+    s = v.std()
+    check(f"{n}: standard deviation (s={s:.4g})", abs(s-math.sqrt(sd**2+1/12))<4*sd/math.sqrt(2*npts))
+
+    # Distribution of values
+    edges = bins(mu, sd, w)
+    expected = npts*probs(edges, mu, sd)
+    c2 = ((hist(v, edges)-expected)**2/expected).sum()
+    dof = len(expected)-1
+    check(f"{n}: distribution (chi2={c2:.2f}, dof={dof})", c2<chi2crit(dof))
+
+    # Consecutive values are uncorrelated, bound is about 3 standard deviations
+    r = np.corrcoef(v[:-1], v[1:])[0, 1]
+    check(f"{n}: consecutive values uncorrelated (r={r:.4f})", abs(r)<0.01)
+
+# Zero standard deviation
+check("c: zero standard deviation returns mean", (x['c']==4).all())
+
+if isTest():
+    sys.exit(not all(tests))
+else:
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, len(cases), figsize=(12, 4))
+    fig.suptitle('$dist_normal histograms, 100000 samples')
+    for ax, (n, mu, sd, w) in zip(axes, cases):
+        edges = bins(mu, sd, w)
+        h = hist(x[n], edges)[1:-1]
+        expected = npts*probs(edges, mu, sd)[1:-1]
+        ax.stairs(h, edges, fill=True, alpha=0.5, label='simulated')
+        ax.stairs(expected, edges, color='k', label='expected')
+        ax.set_title(f'mean={mu}, sd={sd}')
+        ax.set_xlabel('value')
+        ax.set_ylabel('count')
+        ax.legend(loc='upper right')
+        ax.grid(True)
+    fig.tight_layout()
+    plt.show()
+>>>FILE

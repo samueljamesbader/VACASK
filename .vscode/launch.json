@@ -98,6 +98,8 @@
             // "args": [ "-df", "-dp", "${workspaceFolder}/test/test_delayhbac.sim" ],
             // "args": [ "-df", "-dp", "${workspaceFolder}/test/test_vacount.sim" ],
             // "args": [ "-df", "-dp", "${workspaceFolder}/test/test_varandom.sim" ],
+            // "args": [ "-df", "-dp", "${workspaceFolder}/test/test_vadistunif.sim" ],
+            // "args": [ "-df", "-dp", "${workspaceFolder}/test/test_vadistnormal.sim" ],
             // "args": [ "-df", "-dp", "${workspaceFolder}/test/test_vaglobevt.sim" ],
             // "args": [ "-df", "-dp", "${workspaceFolder}/test/test_vasweepfin.sim" ],
             // "args": [ "-df", "-dp", "${workspaceFolder}/test/test_vadisc.sim" ],
