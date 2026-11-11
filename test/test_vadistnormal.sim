@@ -9,27 +9,35 @@ Normally distributed random integers with $dist_normal
 // parameter of the load directive). Every point of the op sweep therefore
 // produces new random numbers. The seeds are initialized in analog initial.
 //
-// The dn module outputs four random sequences as voltages of nodes a-d.
+// The module outputs four random sequences as voltages of nodes a-d.
 //
 // a: $dist_normal with mean 10 and standard deviation 3
 // b: $dist_normal with mean -100 and standard deviation 1000
 // c: $dist_normal with standard deviation 0, always returns the mean 4
 // d: $dist_normal with mean -3 and standard deviation 2
 //
-// The sweep has 100000 points. The test checks that the values are integers,
-// that their mean and standard deviation match, that the distribution
-// matches the rounded normal distribution (chi-square test), and that
-// consecutive values are uncorrelated.
+// The module is compiled twice, as dn with the default generator and as
+// dnieee with the IEEE 1364-2005 generator (--ieee1364 option). Both
+// include the same module body.
+//
+// The sweep has 100000 points. For both generators the test checks that
+// the values are integers, that their mean and standard deviation match,
+// that the distribution matches the rounded normal distribution (chi-square
+// test), and that consecutive values are uncorrelated. The values must be
+// equal to the values computed by a Python implementation of the generators.
 
 ground 0
 
 load "dn.va" cmdline=["-s"]
+load "dnieee.va" cmdline=["-s", "--ieee1364"]
 
 model vsrc vsource
 model dn dn
+model dnieee dnieee
 
 vin (in 0) vsrc dc=0
 x1 (a b c d) dn
+x2 (ai bi ci di) dnieee
 
 control
   abort always
@@ -40,10 +48,7 @@ control
   postprocess(PYTHON, "runme.py")
 endc
 
-embed "dn.va" <<<FILE
-`include "disciplines.vams"
-
-module dn(a, b, c, d);
+embed "dn.vams" <<<FILE
     output a, b, c, d;
     electrical a, b, c, d;
 
@@ -63,6 +68,21 @@ module dn(a, b, c, d);
         V(c) <+ $dist_normal(s3, 4, 0);
         V(d) <+ $dist_normal(s4, -3, 2);
     end
+>>>FILE
+
+embed "dn.va" <<<FILE
+`include "disciplines.vams"
+
+module dn(a, b, c, d);
+`include "dn.vams"
+endmodule
+>>>FILE
+
+embed "dnieee.va" <<<FILE
+`include "disciplines.vams"
+
+module dnieee(a, b, c, d);
+`include "dn.vams"
 endmodule
 >>>FILE
 
@@ -85,6 +105,62 @@ def check(name, status):
 dc1 = rawread('dc1.raw').get()
 npts = 100000
 
+# Python implementation of the generators in OpenVAF's stdlib.c,
+# the generator state is kept as an unsigned 32-bit integer
+M32 = 0xffffffff
+
+def fmix32(h):
+    h ^= h >> 16
+    h = (h*0x85ebca6b) & M32
+    h ^= h >> 13
+    h = (h*0xc2b2ae35) & M32
+    h ^= h >> 16
+    return h
+
+def lcg(s):
+    return (69069*s+1) & M32
+
+# Default generator, uniform_alt()
+def uniform(s, a, b):
+    s = lcg(s)
+    u = (fmix32(s)+0.5)*2.0**-32
+    return s, a*(1.0-u)+b*u
+
+# IEEE 1364-2005 generator, uniform()
+def uniform_ieee(s, start, end):
+    if s==0:
+        s = 259341593
+    a, b = (0.0, 2147483647.0) if start>=end else (float(start), float(end))
+    s = lcg(s)
+    c = 1.0+(s >> 9)*2.0**-23
+    c = c+c*2.0**-23
+    return s, (b-a)*(c-1.0)+a
+
+# Polar method, normal()/normal_alt()
+def normal(s, mean, sd, uni):
+    ss = 1.0
+    while ss>=1.0 or ss==0.0:
+        s, v1 = uni(s, -1, 1)
+        s, v2 = uni(s, -1, 1)
+        ss = v1*v1+v2*v2
+    return s, v1*math.sqrt(-2.0*math.log(ss)/ss)*sd+mean
+
+# rtl_dist_normal_alt(), rounds half away from zero
+def normal_int(s, mean, sd):
+    s, r = normal(s, mean, sd, uniform)
+    return s, math.copysign(math.floor(abs(r)+0.5), r)
+
+# rtl_dist_normal()
+def normal_int_ieee(s, mean, sd):
+    s, r = normal(s, mean, sd, uniform_ieee)
+    return s, int(r+0.5) if r>=0 else -int(-r+0.5)
+
+def sequence(gen, seed, *args):
+    out = np.empty(npts)
+    for k in range(npts):
+        seed, out[k] = gen(seed, *args)
+    return out
+
 # Normal cumulative distribution function
 def cdf(x, mu, sd):
     return 0.5*(1+math.erf((x-mu)/(sd*math.sqrt(2))))
@@ -106,57 +182,70 @@ def chi2crit(dof):
 def hist(v, edges):
     return np.bincount(np.searchsorted(edges, v), minlength=len(edges)+1)
 
-# (node, mean, standard deviation, bin width)
-cases = [ ('a', 10, 3, 1), ('b', -100, 1000, 100), ('d', -3, 2, 1) ]
+# (node, seed, mean, standard deviation, bin width)
+cases = [ ('a', 1, 10, 3, 1), ('b', 2, -100, 1000, 100), ('c', 3, 4, 0, 1), ('d', 4, -3, 2, 1) ]
 
-x = { n: dc1[n].real for n in ['a', 'b', 'c', 'd'] }
+# (name, node suffix, generator)
+gens = [ ('default', '', normal_int), ('IEEE', 'i', normal_int_ieee) ]
+
+x = { n+sfx: dc1[n+sfx].real for n, *_ in cases for _, sfx, _ in gens }
 
 check("Number of points", len(x['a'])==npts)
 
-for n, mu, sd, w in cases:
-    v = x[n]
-    check(f"{n}: values are integers", (v==np.round(v)).all())
+for g, sfx, gen in gens:
+    for n, seed, mu, sd, w in cases:
+        v = x[n+sfx]
+        name = f"{g} {n}"
 
-    # Mean within 4 standard errors
-    m = v.mean()
-    check(f"{n}: mean (m={m:.4g})", abs(m-mu)<4*sd/math.sqrt(npts))
+        # Values computed by the Python implementation of the generator
+        ref = sequence(gen, seed, mu, sd)
+        check(f"{name}: matches generator ({np.count_nonzero(v!=ref)} mismatches)", (v==ref).all())
 
-    # Rounding adds variance 1/12, standard deviation within 4 standard errors
-    s = v.std()
-    check(f"{n}: standard deviation (s={s:.4g})", abs(s-math.sqrt(sd**2+1/12))<4*sd/math.sqrt(2*npts))
+        if sd==0:
+            check(f"{name}: zero standard deviation returns mean", (v==mu).all())
+            continue
 
-    # Distribution of values
-    edges = bins(mu, sd, w)
-    expected = npts*probs(edges, mu, sd)
-    c2 = ((hist(v, edges)-expected)**2/expected).sum()
-    dof = len(expected)-1
-    check(f"{n}: distribution (chi2={c2:.2f}, dof={dof})", c2<chi2crit(dof))
+        check(f"{name}: values are integers", (v==np.round(v)).all())
 
-    # Consecutive values are uncorrelated, bound is about 3 standard deviations
-    r = np.corrcoef(v[:-1], v[1:])[0, 1]
-    check(f"{n}: consecutive values uncorrelated (r={r:.4f})", abs(r)<0.01)
+        # Mean within 4 standard errors
+        m = v.mean()
+        check(f"{name}: mean (m={m:.4g})", abs(m-mu)<4*sd/math.sqrt(npts))
 
-# Zero standard deviation
-check("c: zero standard deviation returns mean", (x['c']==4).all())
+        # Rounding adds variance 1/12, standard deviation within 4 standard errors
+        s = v.std()
+        check(f"{name}: standard deviation (s={s:.4g})", abs(s-math.sqrt(sd**2+1/12))<4*sd/math.sqrt(2*npts))
+
+        # Distribution of values
+        edges = bins(mu, sd, w)
+        expected = npts*probs(edges, mu, sd)
+        c2 = ((hist(v, edges)-expected)**2/expected).sum()
+        dof = len(expected)-1
+        check(f"{name}: distribution (chi2={c2:.2f}, dof={dof})", c2<chi2crit(dof))
+
+        # Consecutive values are uncorrelated, bound is about 3 standard deviations
+        r = np.corrcoef(v[:-1], v[1:])[0, 1]
+        check(f"{name}: consecutive values uncorrelated (r={r:.4f})", abs(r)<0.01)
 
 if isTest():
     sys.exit(not all(tests))
 else:
     import matplotlib.pyplot as plt
 
-    fig, axes = plt.subplots(1, len(cases), figsize=(12, 4))
+    plotted = [ c for c in cases if c[3]>0 ]
+    fig, axes = plt.subplots(len(gens), len(plotted), figsize=(12, 7))
     fig.suptitle('$dist_normal histograms, 100000 samples')
-    for ax, (n, mu, sd, w) in zip(axes, cases):
-        edges = bins(mu, sd, w)
-        h = hist(x[n], edges)[1:-1]
-        expected = npts*probs(edges, mu, sd)[1:-1]
-        ax.stairs(h, edges, fill=True, alpha=0.5, label='simulated')
-        ax.stairs(expected, edges, color='k', label='expected')
-        ax.set_title(f'mean={mu}, sd={sd}')
-        ax.set_xlabel('value')
-        ax.set_ylabel('count')
-        ax.legend(loc='upper right')
-        ax.grid(True)
+    for row, (g, sfx, _) in zip(axes, gens):
+        for ax, (n, _, mu, sd, w) in zip(row, plotted):
+            edges = bins(mu, sd, w)
+            h = hist(x[n+sfx], edges)[1:-1]
+            expected = npts*probs(edges, mu, sd)[1:-1]
+            ax.stairs(h, edges, fill=True, alpha=0.5, label='simulated')
+            ax.stairs(expected, edges, color='k', label='expected')
+            ax.set_title(f'{g}, mean={mu}, sd={sd}')
+            ax.set_xlabel('value')
+            ax.set_ylabel('count')
+            ax.legend(loc='upper right')
+            ax.grid(True)
     fig.tight_layout()
     plt.show()
 >>>FILE

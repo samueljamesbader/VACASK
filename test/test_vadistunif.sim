@@ -9,27 +9,35 @@ Uniformly distributed random integers with $dist_uniform
 // directive). Every point of the op sweep therefore produces new random
 // numbers. The seeds are initialized in analog initial.
 //
-// The du module outputs four random sequences as voltages of nodes a-d.
+// The module outputs four random sequences as voltages of nodes a-d.
 //
 // a: $dist_uniform over [-5, 7]
 // b: $dist_uniform over [0, 1]
 // c: $dist_uniform over [4, 4], always returns 4 without advancing the seed
 // d: $dist_uniform over [0, 999]
 //
-// The sweep has 100000 points. The test checks that the values are integers
-// in the closed interval, that both interval ends are reached, and that the
-// distribution of the values and of the pairs of consecutive values is
-// uniform (chi-square test).
+// The module is compiled twice, as du with the default generator and as
+// duieee with the IEEE 1364-2005 generator (--ieee1364 option). Both are
+// include the same module body.
+//
+// The sweep has 100000 points. For both generators the test checks that
+// the values are integers in the closed interval, that both interval ends
+// are reached, and that the distribution of the values and of the pairs of
+// consecutive values is uniform (chi-square test). The values must be equal
+// to the values computed by a Python implementation of the generators.
 
 ground 0
 
 load "du.va" cmdline=["-s"]
+load "duieee.va" cmdline=["-s", "--ieee1364"]
 
 model vsrc vsource
 model du du
+model duieee duieee
 
 vin (in 0) vsrc dc=0
 x1 (a b c d) du
+x2 (ai bi ci di) duieee
 
 control
   abort always
@@ -40,10 +48,7 @@ control
   postprocess(PYTHON, "runme.py")
 endc
 
-embed "du.va" <<<FILE
-`include "disciplines.vams"
-
-module du(a, b, c, d);
+embed "du.vams" <<<FILE
     output a, b, c, d;
     electrical a, b, c, d;
 
@@ -63,6 +68,21 @@ module du(a, b, c, d);
         V(c) <+ $dist_uniform(s3, 4, 4);
         V(d) <+ $dist_uniform(s4, 0, 999);
     end
+>>>FILE
+
+embed "du.va" <<<FILE
+`include "disciplines.vams"
+
+module du(a, b, c, d);
+`include "du.vams"
+endmodule
+>>>FILE
+
+embed "duieee.va" <<<FILE
+`include "disciplines.vams"
+
+module duieee(a, b, c, d);
+`include "du.vams"
 endmodule
 >>>FILE
 
@@ -84,6 +104,57 @@ def check(name, status):
 dc1 = rawread('dc1.raw').get()
 npts = 100000
 
+# Python implementation of the generators in OpenVAF's stdlib.c,
+# the generator state is kept as an unsigned 32-bit integer
+M32 = 0xffffffff
+
+def fmix32(h):
+    h ^= h >> 16
+    h = (h*0x85ebca6b) & M32
+    h ^= h >> 13
+    h = (h*0xc2b2ae35) & M32
+    h ^= h >> 16
+    return h
+
+def lcg(s):
+    return (69069*s+1) & M32
+
+# Default generator, rtl_dist_uniform_alt()
+def uniform_int(s, lo, hi):
+    if lo>=hi:
+        return s, lo
+    n = hi-lo+1
+    thresh = (2**32-n) % n
+    while True:
+        s = lcg(s)
+        m = fmix32(s)*n
+        if m & M32>=thresh:
+            return s, lo+(m >> 32)
+
+# IEEE 1364-2005 generator, rtl_dist_uniform()
+def uniform_ieee(s, start, end):
+    if s==0:
+        s = 259341593
+    a, b = (0.0, 2147483647.0) if start>=end else (float(start), float(end))
+    s = lcg(s)
+    c = 1.0+(s >> 9)*2.0**-23
+    c = c+c*2.0**-23
+    return s, (b-a)*(c-1.0)+a
+
+def uniform_int_ieee(s, start, end):
+    if start>=end:
+        return s, start
+    end += 1
+    s, r = uniform_ieee(s, start, end)
+    i = int(r) if r>=0 else int(r-1)
+    return s, min(max(i, start), end-1)
+
+def sequence(gen, seed, *args):
+    out = np.empty(npts)
+    for k in range(npts):
+        seed, out[k] = gen(seed, *args)
+    return out
+
 # Chi-square critical values at 0.1% significance for given degrees of freedom
 chi2crit = { 1: 10.83, 3: 16.27, 12: 32.91, 168: 230.38, 999: 1142.85 }
 
@@ -91,56 +162,69 @@ def chi2(hist):
     expected = hist.sum()/hist.size
     return ((hist-expected)**2/expected).sum()
 
-# (node, start, end)
-cases = [ ('a', -5, 7), ('b', 0, 1), ('d', 0, 999) ]
+# (node, seed, start, end)
+cases = [ ('a', 1, -5, 7), ('b', 2, 0, 1), ('c', 3, 4, 4), ('d', 4, 0, 999) ]
 
-x = { n: dc1[n].real for n in ['a', 'b', 'c', 'd'] }
+# (name, node suffix, generator)
+gens = [ ('default', '', uniform_int), ('IEEE', 'i', uniform_int_ieee) ]
+
+x = { n+sfx: dc1[n+sfx].real for n, *_ in cases for _, sfx, _ in gens }
 
 check("Number of points", len(x['a'])==npts)
 
-for n, lo, hi in cases:
-    v = x[n]
-    nv = hi-lo+1
-    check(f"{n}: values are integers", (v==np.round(v)).all())
-    check(f"{n}: values in [{lo}, {hi}]", ((v>=lo) & (v<=hi)).all())
-    check(f"{n}: both ends reached", v.min()==lo and v.max()==hi)
+for g, sfx, gen in gens:
+    for n, seed, lo, hi in cases:
+        v = x[n+sfx]
+        nv = hi-lo+1
+        name = f"{g} {n}"
 
-    # Distribution of values
-    k = v.astype(np.int64)-lo
-    c2 = chi2(np.bincount(k, minlength=nv))
-    check(f"{n}: values uniform (chi2={c2:.2f})", c2<chi2crit[nv-1])
+        # Values computed by the Python implementation of the generator
+        ref = sequence(gen, seed, lo, hi)
+        check(f"{name}: matches generator ({np.count_nonzero(v!=ref)} mismatches)", (v==ref).all())
 
-    # Distribution of pairs of consecutive values
-    if nv*nv<=npts/10:
-        c2 = chi2(np.bincount(k[:-1]*nv+k[1:], minlength=nv*nv))
-        check(f"{n}: consecutive pairs uniform (chi2={c2:.2f})", c2<chi2crit[nv*nv-1])
+        if nv==1:
+            check(f"{name}: start==end returns start", (v==lo).all())
+            continue
 
-# Interval with start==end
-check("c: start==end returns start", (x['c']==4).all())
+        check(f"{name}: values are integers", (v==np.round(v)).all())
+        check(f"{name}: values in [{lo}, {hi}]", ((v>=lo) & (v<=hi)).all())
+        check(f"{name}: both ends reached", v.min()==lo and v.max()==hi)
+
+        # Distribution of values
+        k = v.astype(np.int64)-lo
+        c2 = chi2(np.bincount(k, minlength=nv))
+        check(f"{name}: values uniform (chi2={c2:.2f})", c2<chi2crit[nv-1])
+
+        # Distribution of pairs of consecutive values
+        if nv*nv<=npts/10:
+            c2 = chi2(np.bincount(k[:-1]*nv+k[1:], minlength=nv*nv))
+            check(f"{name}: consecutive pairs uniform (chi2={c2:.2f})", c2<chi2crit[nv*nv-1])
 
 if isTest():
     sys.exit(not all(tests))
 else:
     import matplotlib.pyplot as plt
 
-    fig, axes = plt.subplots(1, len(cases), figsize=(12, 4))
+    plotted = [ c for c in cases if c[3]>c[2] ]
+    fig, axes = plt.subplots(len(gens), len(plotted), figsize=(12, 7))
     fig.suptitle('$dist_uniform histograms, 100000 samples')
-    for ax, (n, lo, hi) in zip(axes, cases):
-        nv = hi-lo+1
-        hist = np.bincount(x[n].astype(np.int64)-lo, minlength=nv)
-        vals = np.arange(lo, hi+1)
-        if nv<=20:
-            ax.bar(vals, hist, width=0.8)
-            ax.set_xticks(vals)
-        else:
-            ax.stairs(hist, np.arange(lo, hi+2)-0.5)
-        ax.axhline(npts/nv, color='k', linestyle='--', label='expected')
-        ax.set_title(f'[{lo}, {hi}]')
-        ax.set_xlabel('value')
-        ax.set_ylabel('count')
-        ax.set_ylim(0, 1.2*hist.max())
-        ax.legend(loc='lower right')
-        ax.grid(True)
+    for row, (g, sfx, _) in zip(axes, gens):
+        for ax, (n, _, lo, hi) in zip(row, plotted):
+            nv = hi-lo+1
+            hist = np.bincount(x[n+sfx].astype(np.int64)-lo, minlength=nv)
+            vals = np.arange(lo, hi+1)
+            if nv<=20:
+                ax.bar(vals, hist, width=0.8)
+                ax.set_xticks(vals)
+            else:
+                ax.stairs(hist, np.arange(lo, hi+2)-0.5)
+            ax.axhline(npts/nv, color='k', linestyle='--', label='expected')
+            ax.set_title(f'{g}, [{lo}, {hi}]')
+            ax.set_xlabel('value')
+            ax.set_ylabel('count')
+            ax.set_ylim(0, 1.2*hist.max())
+            ax.legend(loc='lower right')
+            ax.grid(True)
     fig.tight_layout()
     plt.show()
 >>>FILE
