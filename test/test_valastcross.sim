@@ -1,0 +1,142 @@
+Zero crossing times with last_crossing()
+
+// last_crossing(x, dir) returns the time of the last zero crossing of x.
+// The direction is rising (dir>0), falling (dir<0), or any (dir=0, also
+// when dir is omitted). Before the first crossing it returns -1.
+//
+// The last crossing time and the value of x at the last accepted
+// timepoint are hidden state. When x changes its sign in a timestep, the
+// crossing time is computed by linear interpolation between the last
+// accepted timepoint and the current one. OpenVAF implements
+// last_crossing() this way only when the -s option is given (passed via
+// the cmdline parameter of the load directive). Without -s
+// last_crossing() always returns -1.
+//
+// The input is a 1Hz sine. It crosses zero every 0.5s. The output
+// voltages are the last crossing times in s. Output out (any direction)
+// is a staircase with steps at 0.5s, 1s, 1.5s, ... Output fall
+// (dir=-1) steps at 0.5s, 1.5s, 2.5s, ... and output rise (dir=1)
+// steps at 1s, 2s, 3s, ...
+//
+// last_crossing() does not control the timestep. The test applies the same
+// linear interpolation to the saved input waveform and compares the result
+// with the outputs.
+
+ground 0
+
+load "lastcross.va" cmdline=["-s"]
+
+model vsrc vsource
+model lastcross lastcross
+
+vin (in 0) vsrc type="sine" sinedc=0 ampl=1 freq=1
+x1 (in out fall rise) lastcross
+
+control
+  abort always
+
+  analysis tran1 tran stop=5 step=10m maxstep=10m
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "lastcross.va" <<<FILE
+`include "disciplines.vams"
+
+module lastcross(in, out, fall, rise);
+    input in;
+    output out, fall, rise;
+    electrical in, out, fall, rise;
+
+    analog begin
+        V(out) <+ last_crossing(V(in));
+        V(fall) <+ last_crossing(V(in), -1);
+        V(rise) <+ last_crossing(V(in), 1);
+    end
+endmodule
+>>>FILE
+
+embed "runme.py" <<<FILE
+from vacask.rawfile import rawread
+from vacask.runtest import *
+import numpy as np
+import sys
+
+# Hidden state is only described by OSDI 0.5 modules
+skipUnlessOsdi(5, "lastcross.osdi", "last_crossing()")
+
+tests = []
+
+def check(name, status):
+    tests.append(status)
+    print(name, status)
+
+tran1 = rawread('tran1.raw').get()
+t = tran1['time'].real
+x = tran1['in'].real
+out = tran1['out'].real
+fall = tran1['fall'].real
+rise = tran1['rise'].real
+
+# Crossing times obtained by linear interpolation of the saved input between
+# consecutive timepoints. A zero has the sign of the last nonzero value. There
+# is no crossing at the first timepoint (dt=0).
+rise_ref = np.full(len(t), -1.0)
+fall_ref = np.full(len(t), -1.0)
+last_rise, last_fall, last_nz = -1.0, -1.0, 0.0
+for k in range(len(t)):
+    if k>0:
+        last_sign = x[k-1] if x[k-1]!=0 else last_nz
+        if (x[k]>0 and last_sign<0) or (x[k]<0 and last_sign>0):
+            tc = t[k]-x[k]/(x[k]-x[k-1])*(t[k]-t[k-1])
+            if x[k]>0:
+                last_rise = tc
+            else:
+                last_fall = tc
+        if x[k-1]!=0:
+            last_nz = x[k-1]
+    rise_ref[k] = last_rise
+    fall_ref[k] = last_fall
+any_ref = np.maximum(rise_ref, fall_ref)
+
+# The reference is computed exactly once per crossing. The 1Hz sine falls at
+# 0.5s, 1.5s, ... and rises at 1s, 2s, ... (crossing at the stop time is
+# excluded, the sign of the input there is not defined).
+falls = np.unique(fall_ref[(fall_ref>=0) & (fall_ref<4.9)])
+rises = np.unique(rise_ref[(rise_ref>=0) & (rise_ref<4.9)])
+check("Reference: falling crossings at 0.5s, 1.5s, ...", len(falls)==5 and (np.abs(falls-np.arange(0.5, 5, 1))<1e-5).all())
+check("Reference: rising crossings at 1s, 2s, ...", len(rises)==4 and (np.abs(rises-np.arange(1, 5, 1))<1e-5).all())
+check("Reference: no crossing before 0.5s", (any_ref[t<0.5]==-1).all())
+
+# The timestep is not controlled, crossings are not at timepoints
+check("Reference: crossings are not timepoints", not np.isin(np.concatenate((falls, rises)), t).any())
+
+# The outputs are node voltages obtained from the linear solver, so they are
+# compared with the reference within a tolerance
+check("Rising crossings equal reference", (relDiff(rise, rise_ref, 1e-12) < 1e-9).all())
+check("Falling crossings equal reference", (relDiff(fall, fall_ref, 1e-12) < 1e-9).all())
+check("Any crossings equal reference", (relDiff(out, any_ref, 1e-12) < 1e-9).all())
+
+if isTest():
+    sys.exit(not all(tests))
+else:
+    import matplotlib.pyplot as plt
+
+    fig, (ax1, ax2, ax3) = plt.subplots(3, 1, sharex=True)
+    fig.suptitle('Last zero crossing time')
+    ax1.plot(t, x)
+    ax1.set_ylabel('in [V]')
+    ax1.grid(True)
+    ax2.plot(t, out)
+    ax2.plot(t, any_ref, '--', label='interpolated')
+    ax2.set_ylabel('any [s]')
+    ax2.grid(True)
+    ax3.plot(t, fall, color='tab:red', label='falling')
+    ax3.plot(t, rise, color='tab:green', label='rising')
+    ax3.set_xlabel('time [s]')
+    ax3.set_ylabel('last crossing [s]')
+    ax3.legend(loc='upper left')
+    ax3.grid(True)
+    fig.tight_layout()
+    plt.show()
+>>>FILE

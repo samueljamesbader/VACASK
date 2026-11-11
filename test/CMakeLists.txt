@@ -68,6 +68,33 @@ macro(prepare_skippable_netlist_test simfile)
     )
 endmacro()
 
+# A skippable netlist test whose output is also compared with a snapshot stored
+# next to the netlist (same name, extension .snap). run_snapshot.py compares the
+# output from the line starting with "Simulating:" on. A missing snapshot is
+# created, UPDATE_TESTS=1 rewrites it. In both cases the test succeeds.
+# The optional second argument is a regular expression, only the lines it
+# matches are compared.
+macro(prepare_snapshot_test simfile)
+    get_filename_component(snapname ${simfile} NAME_WE)
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${simfile}")
+    foreach(item IN ITEMS ${TEST_DEPENDENCIES})
+        file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/${item} DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/${simfile}")
+    endforeach()
+    add_test(NAME "${simfile}"
+        COMMAND ${Python_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/run_snapshot.py"
+            $<TARGET_FILE:sim> "${CMAKE_CURRENT_SOURCE_DIR}/${simfile}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/${snapname}.snap" ${ARGN}
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${simfile}"
+    )
+    set_tests_properties(
+        "${simfile}" PROPERTIES
+        ENVIRONMENT
+        "PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR};SIM_TEST=yes;OPENBLAS_NUM_THREADS=1"
+        TIMEOUT 20
+        SKIP_RETURN_CODE 77
+    )
+endmacro()
+
 macro(prepare_failure_test simfile expected_error)
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${simfile}")
     add_test(NAME "${simfile}"
@@ -272,3 +299,11 @@ prepare_skippable_netlist_test(test_delay.sim)
 prepare_skippable_netlist_test(test_delayvar.sim)
 prepare_skippable_netlist_test(test_delayhb.sim)
 prepare_skippable_netlist_test(test_delayhbac.sim)
+prepare_skippable_netlist_test(test_vacount.sim)
+prepare_skippable_netlist_test(test_varandom.sim)
+prepare_skippable_netlist_test(test_vaslew.sim)
+prepare_skippable_netlist_test(test_valastcross.sim)
+prepare_skippable_netlist_test(test_vatransition.sim)
+prepare_snapshot_test(test_vaglobevt.sim)
+prepare_snapshot_test(test_vasweepfin.sim)
+prepare_snapshot_test(test_vadisc.sim "Running analysis|Discontinuity reached")

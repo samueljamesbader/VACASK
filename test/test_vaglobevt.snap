@@ -1,0 +1,75 @@
+Simulating: Initial and final step in op, dc sweep, tran, tran sweep, ac, and ac sweep
+--- op --- 
+Running analysis 'op1'.
+OSDI x1: initial step: r=1000, t=0, iteration=1, V=0
+OSDI x1: initial step: r=1000, t=0, iteration=2, V=1
+OSDI x1: final step: r=1000, t=0, iteration=2, V=1
+--- dc sweep --- 
+Running analysis 'dc1'.
+OSDI x1: initial step: r=1000, t=0, iteration=1, V=0
+OSDI x1: initial step: r=1000, t=0, iteration=2, V=1
+OSDI x1: final step: r=3000, t=0, iteration=2, V=1
+--- tran --- 
+Running analysis 'tran1'.
+OSDI x1: initial step: r=1000, t=0, iteration=1, V=0
+OSDI x1: initial step: r=1000, t=0, iteration=2, V=1
+OSDI x1: initial step: r=1000, t=0, iteration=2, V=1
+OSDI x1: final step: r=1000, t=0.001, iteration=2, V=1
+--- tran sweep --- 
+Running analysis 'tran2'.
+OSDI x1: initial step: r=1000, t=0, iteration=1, V=0
+OSDI x1: initial step: r=1000, t=0, iteration=2, V=1
+OSDI x1: initial step: r=1000, t=0, iteration=2, V=1
+OSDI x1: final step: r=1000, t=0.001, iteration=2, V=1
+OSDI x1: initial step: r=2000, t=0, iteration=1, V=1
+OSDI x1: initial step: r=2000, t=0, iteration=2, V=1
+OSDI x1: initial step: r=2000, t=0, iteration=2, V=1
+OSDI x1: final step: r=2000, t=0.001, iteration=2, V=1
+OSDI x1: initial step: r=3000, t=0, iteration=1, V=1
+OSDI x1: initial step: r=3000, t=0, iteration=2, V=1
+OSDI x1: initial step: r=3000, t=0, iteration=2, V=1
+OSDI x1: final step: r=3000, t=0.001, iteration=2, V=1
+--- ac --- 
+Running analysis 'ac1'.
+OSDI x1: initial step: r=1000, t=0, iteration=1, V=0
+OSDI x1: initial step: r=1000, t=0, iteration=2, V=1
+Starting AC small-signal analysis.
+frequency=1.0000e+03
+frequency=3.1623e+03
+frequency=1.0000e+04
+frequency=3.1623e+04
+frequency=1.0000e+05
+AC frequency sweep completed.
+OSDI x1: final step: r=1000, t=0, iteration=2, V=1
+--- ac sweep --- 
+Running analysis 'ac2'.
+OSDI x1: initial step: r=1000, t=0, iteration=1, V=0
+OSDI x1: initial step: r=1000, t=0, iteration=2, V=1
+Starting AC small-signal analysis.
+frequency=1.0000e+03
+frequency=3.1623e+03
+frequency=1.0000e+04
+frequency=3.1623e+04
+frequency=1.0000e+05
+AC frequency sweep completed.
+OSDI x1: final step: r=1000, t=0, iteration=2, V=1
+OSDI x1: initial step: r=2000, t=0, iteration=1, V=1
+OSDI x1: initial step: r=2000, t=0, iteration=2, V=1
+Starting AC small-signal analysis.
+frequency=1.0000e+03
+frequency=3.1623e+03
+frequency=1.0000e+04
+frequency=3.1623e+04
+frequency=1.0000e+05
+AC frequency sweep completed.
+OSDI x1: final step: r=2000, t=0, iteration=2, V=1
+OSDI x1: initial step: r=3000, t=0, iteration=1, V=1
+OSDI x1: initial step: r=3000, t=0, iteration=2, V=1
+Starting AC small-signal analysis.
+frequency=1.0000e+03
+frequency=3.1623e+03
+frequency=1.0000e+04
+frequency=3.1623e+04
+frequency=1.0000e+05
+AC frequency sweep completed.
+OSDI x1: final step: r=3000, t=0, iteration=2, V=1

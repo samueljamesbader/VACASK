@@ -32,6 +32,10 @@ Piecewise-linear transitions with transition()
 //           origin 1V, slope -1V/ms, output reaches 0V at 10ms
 //   13.0ms  falling 1->0 interrupted at 13.5ms by a rising 0->1
 //           origin 0V, slope 1V/ms, output reaches 1V at 14ms
+//
+// The test builds the expected output by linear interpolation between the
+// corners listed above and compares it with the simulated output. It also
+// checks that there is a timepoint at every corner.
 
 ground 0
 
@@ -60,6 +64,8 @@ vin (in 0) vsrc type="pwl" break="all" wave=[
 x1 (in out) quant tr=1m tf=1m
 
 control
+  abort always
+
   analysis tran1 tran stop=15m step=10u
 
   postprocess(PYTHON, "runme.py")
@@ -94,11 +100,22 @@ endmodule
 
 embed "runme.py" <<<FILE
 from vacask.rawfile import rawread
+from vacask.runtest import *
 import numpy as np
-import matplotlib.pyplot as plt
+import sys
+
+# Hidden state is only described by OSDI 0.5 modules
+skipUnlessOsdi(5, "transition.osdi", "transition()")
+
+tests = []
+
+def check(name, status):
+    tests.append(status)
+    print(name, status)
 
 tran1 = rawread('tran1.raw').get()
-t = tran1['time']*1e3
+t = tran1['time'].real
+out = tran1['out'].real
 
 # Expected corners of the output (time in ms)
 corners = np.array([
@@ -111,19 +128,37 @@ corners = np.array([
     13, 1,  13.5, 0.5,  14, 1,
     15, 1
 ])
-tc, vc = corners[0::2], corners[1::2]
-err = np.abs(np.interp(tc, t, tran1['out']) - vc).max()
-print("max deviation at corners =", err, "V")
+tc, vc = corners[0::2]*1e-3, corners[1::2]
 
-fig, ax = plt.subplots(1, 1)
-fig.suptitle('transition() with interrupted transitions')
-ax.plot(t, tran1['in'], label='in')
-ax.plot(t, tran1['out'], '.-', label='transition(level, 0, 1m, 1m)')
-ax.plot(tc, vc, 'o', fillstyle='none', label='expected corners')
-ax.set_xlabel('time [ms]')
-ax.set_ylabel('[V]')
-ax.legend(loc='upper right')
-ax.grid(True)
-fig.tight_layout()
-plt.show()
+# Transitions start at the first timepoint after the quantizer threshold is
+# crossed, which is within 1ns of the listed times. On a 2V/ms ramp this
+# shifts the output by up to 2uV.
+ttol = 1e-9
+vtol = 2e-6
+
+# Expected output, piecewise linear between the corners
+ref = np.interp(t, tc, vc)
+check("Output equals expected waveform", (np.abs(out-ref) < vtol).all())
+
+# Every corner is a timepoint and the output there has the corner value
+nearest = np.array([np.argmin(np.abs(t-x)) for x in tc])
+check("Corners are timepoints", (np.abs(t[nearest]-tc) < ttol).all())
+check("Output at corners equals corner values", (np.abs(out[nearest]-vc) < vtol).all())
+
+if isTest():
+    sys.exit(not all(tests))
+else:
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(1, 1)
+    fig.suptitle('transition() with interrupted transitions')
+    ax.plot(t*1e3, tran1['in'].real, label='in')
+    ax.plot(t*1e3, out, '.-', label='transition(level, 0, 1m, 1m)')
+    ax.plot(tc*1e3, vc, 'o', fillstyle='none', label='expected corners')
+    ax.set_xlabel('time [ms]')
+    ax.set_ylabel('[V]')
+    ax.legend(loc='upper right')
+    ax.grid(True)
+    fig.tight_layout()
+    plt.show()
 >>>FILE

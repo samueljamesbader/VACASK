@@ -26,6 +26,8 @@ Initial and final step in op, dc sweep, tran, tran sweep, ac, and ac sweep
 //   dcinc) after the small signal solution (also at every sweep point).
 // - in tran analysis at the last accepted timepoint (also at every
 //   sweep point).
+//
+// The printed messages are compared with the snapshot in test_vaglobevt.snap.
 
 ground 0
 
@@ -61,6 +63,8 @@ control
   print ("--- ac sweep ---")
   sweep r instance="x1" parameter="r" from=1k to=3k mode="lin" points=2
     analysis ac2 ac from=1k to=100k mode="dec" points=2
+
+  postprocess(PYTHON, "runme.py")
 endc
 
 embed "marker.va" <<<FILE
@@ -82,4 +86,11 @@ module marker(p, n);
         I(p, n) <+ V(p, n)/r;
     end
 endmodule
+>>>FILE
+
+embed "runme.py" <<<FILE
+from vacask.runtest import *
+
+# Event flags are only described by OSDI 0.5 modules
+skipUnlessOsdi(5, "marker.osdi", "initial_step/final_step events")
 >>>FILE

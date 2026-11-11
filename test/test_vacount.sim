@@ -1,0 +1,100 @@
+Counting transient timesteps with hidden state variables
+
+// The counter module increments count once and count2 twice per evaluation.
+// Both are hidden state, the simulator keeps the values computed in the last
+// accepted timestep. count starts at -1 and count2 at -2, so at timepoint k
+// count equals k and count2 equals 2k. A sinusoidal source drives an RC
+// circuit so that the timestep varies.
+
+ground 0
+
+load "resistor.osdi"
+load "capacitor.osdi"
+load "counter.va" cmdline=["-s"]
+
+model vsrc vsource
+model r resistor
+model c capacitor
+model counter counter
+
+v1 (in 0) vsrc type="sine" sinedc=0 ampl=1 freq=1k
+r1 (in out) r r=1k
+c1 (out 0) c c=100n
+
+x1 (cnt cnt2) counter
+
+control
+  abort always
+
+  analysis tran1 tran stop=4m step=10u
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "counter.va" <<<FILE
+`include "disciplines.vams"
+
+module counter(cnt, cnt2);
+    output cnt, cnt2;
+    electrical cnt, cnt2;
+
+    // Not initialized
+    integer count, count2;
+
+    // First timepoint (index 0) already increments the counters
+    analog initial begin
+        count = -1;
+        count2 = -2;
+    end
+
+    analog begin
+        count = count + 1;
+        count2 = count2 + 1;
+        count2 = count2 + 1;
+        V(cnt) <+ count;
+        V(cnt2) <+ count2;
+    end
+endmodule
+>>>FILE
+
+embed "runme.py" <<<FILE
+from vacask.rawfile import rawread
+from vacask.runtest import *
+import numpy as np
+import sys
+
+# Hidden state is only described by OSDI 0.5 modules
+skipUnlessOsdi(5, "counter.osdi", "hidden state")
+
+tests = []
+
+tran1 = rawread('tran1.raw').get()
+t = tran1['time']
+cnt = tran1['cnt'].real
+cnt2 = tran1['cnt2'].real
+index = np.arange(len(t))
+
+status = (cnt == index).all()
+tests.append(status)
+print("Counter equals timepoint index", status)
+
+status = (cnt2 == 2*cnt).all()
+tests.append(status)
+print("Double counter equals twice the counter", status)
+
+if isTest():
+    sys.exit(not all(tests))
+else:
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(1, 1)
+    fig.suptitle('Counting timesteps with hidden state variables')
+    ax.plot(t*1e3, cnt, '.-', label='cnt')
+    ax.plot(t*1e3, cnt2, '.-', label='cnt2')
+    ax.plot(t*1e3, index, '--', label='timepoint index')
+    ax.set_xlabel('time [ms]')
+    ax.set_ylabel('count')
+    ax.legend(loc='upper left')
+    ax.grid(True)
+    plt.show()
+>>>FILE

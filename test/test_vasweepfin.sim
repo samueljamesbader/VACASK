@@ -25,6 +25,8 @@ $finish in a dc sweep and in a transient sweep
 // the -s option is given (passed via the cmdline parameter of the load
 // directive). Without -s the block runs in every evaluation.
 // The sweep_debug option prints the sweep points as they are computed.
+//
+// The printed messages are compared with the snapshot in test_vasweepfin.snap.
 
 ground 0
 
@@ -75,18 +77,25 @@ endmodule
 
 embed "runme.py" <<<FILE
 from vacask.rawfile import rawread
+from vacask.runtest import *
 
-dc1 = rawread('dc1.raw').get()
+# Event flags are only described by OSDI 0.5 modules
+skipUnlessOsdi(5, "trip.osdi", "final_step event")
+
+dc1 =rawread('dc1.raw').get()
 v = dc1['in']
 
+# Values are printed with 6 significant digits so that the snapshot does not
+# depend on rounding and numpy formatting
 print("dc sweep: computed", len(v), "of 11 points")
 for vi in v:
-    print("  V(in) =", vi)
-print("  last V(in) =", v[-1], "previous V(in) =", v[-2])
+    print(f"  V(in) = {vi.real:.6g}")
+print(f"  last V(in) = {v[-1].real:.6g} previous V(in) = {v[-2].real:.6g}")
 
 tran1 = rawread('tran1.raw').get(sweeps=1)
 print("tran sweep: computed", tran1.sweepGroups, "of 5 transients")
 for ii in range(tran1.sweepGroups):
     v = tran1[ii, 'in']
-    print("  ", tran1.sweepData(ii), "last V(in) =", v[-1], "previous V(in) =", v[-2])
+    point = ", ".join(f"{k}={float(x):.6g}" for k, x in tran1.sweepData(ii).items())
+    print(f"  {point} last V(in) = {v[-1].real:.6g} previous V(in) = {v[-2].real:.6g}")
 >>>FILE

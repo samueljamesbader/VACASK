@@ -1936,7 +1936,8 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             // If we are accepting a point at a discontinuty
             if (discontinuity>=0) {
                 if (debug>1) {
-                    Simulator::dbg() << "  Discontinuity reached, setting order to 1.\n";
+                    ss.str(""); ss << tSolve;
+                    Simulator::dbg() << "  Discontinuity reached at t=" << ss.str() << ", setting order to 1.\n";
                 }
                 
                 // Set order to 1

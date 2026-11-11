@@ -1,0 +1,165 @@
+Random number generators seeded by the simulator and seeded explicitly
+
+// The rnd module outputs six random sequences as voltages of nodes a-f.
+// There are two instances of the module, x1 and x2.
+//
+// a: $random seeded by the simulator from va_seed and the instance name,
+//    differs between instances
+// b: $arandom with a constant seed, same in all instances
+// c: $arandom with a seed variable initialized in analog initial, same in
+//    all instances and same as b
+// d, e: $arandom with type "instance"/"global", returns 0 (no Monte Carlo)
+// f: $arandom with the same constant seed as b called 10 times per
+//    evaluation, point k of f equals point 10k+9 of b
+//
+// Generator states are hidden state, kept from the last accepted point, so
+// every point of the op sweep produces new random numbers. Hidden state is
+// reset at the first point of each sweep. The sweep of 100000 points is run
+// with va_seed=0, va_seed=1, and again with va_seed=0.
+
+ground 0
+
+load "rnd.va" cmdline=["-s"]
+
+model vsrc vsource
+model rnd rnd
+
+vin (in 0) vsrc dc=0
+x1 (a1 b1 c1 d1 e1 f1) rnd
+x2 (a2 b2 c2 d2 e2 f2) rnd
+
+control
+  abort always
+
+  sweep pt instance="vin" parameter="dc" from=0 to=99999 mode="lin" points=99999
+    analysis dc1 op
+
+  options va_seed=1
+  sweep pt instance="vin" parameter="dc" from=0 to=99999 mode="lin" points=99999
+    analysis dc2 op
+
+  options va_seed=0
+  sweep pt instance="vin" parameter="dc" from=0 to=99999 mode="lin" points=99999
+    analysis dc3 op
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "rnd.va" <<<FILE
+`include "disciplines.vams"
+
+module rnd(a, b, c, d, e, f);
+    output a, b, c, d, e, f;
+    electrical a, b, c, d, e, f;
+
+    // Seed variable, not initialized
+    integer seed;
+    // Loop counter and last random value of the loop
+    integer i;
+    real last;
+
+    analog initial begin
+        seed = 12345;
+    end
+
+    analog begin
+        V(a) <+ $random;
+        V(b) <+ $arandom(12345);
+        V(c) <+ $arandom(seed);
+        I(d) <+ $arandom(12345, "instance") - V(d);
+        I(e) <+ $arandom(12345, "global") - V(e);
+        for (i = 0; i < 10; i = i + 1)
+            last = $arandom(12345);
+        V(f) <+ last;
+    end
+endmodule
+>>>FILE
+
+embed "runme.py" <<<FILE
+from vacask.rawfile import rawread
+from vacask.runtest import *
+import numpy as np
+import sys
+
+# Hidden state and the simulator seed are only described by OSDI 0.5 modules
+skipUnlessOsdi(5, "rnd.osdi", "hidden state")
+
+tests = []
+
+def check(name, status):
+    tests.append(status)
+    print(name, status)
+
+dc1 = rawread('dc1.raw').get()
+dc2 = rawread('dc2.raw').get()
+dc3 = rawread('dc3.raw').get()
+# Correlation coefficient of independent sequences has standard deviation
+# 1/sqrt(npts), the bound 0.01 is about 3 standard deviations
+npts = 100000
+
+# Raw 32-bit integer values
+v = lambda raw, n: raw[n].real
+a1, a2, b1, b2, c1, c2, f1, f2 = (v(dc1, n) for n in ['a1', 'a2', 'b1', 'b2', 'c1', 'c2', 'f1', 'f2'])
+
+check("Number of points", len(a1)==npts)
+
+# All values are 32-bit signed integers
+check("Values are 32-bit integers", all(
+    ((x==np.round(x)) & (x>=-2**31) & (x<2**31)).all() for x in [a1, a2, b1, c1, f1]
+))
+
+# Simulator-seeded sequences are uncorrelated and practically never repeat
+check("Simulator seed: distinct values", len(np.unique(a1))>=npts-10 and len(np.unique(a2))>=npts-10)
+check("Simulator seed: instances differ", np.count_nonzero(a1==a2)==0)
+check("Simulator seed: instances uncorrelated", abs(np.corrcoef(a1, a2)[0, 1])<0.01)
+
+# Values mod 10 are uniform, chi-square with 9 degrees of freedom below
+# the critical value at 0.1% significance
+for n, x in [('x1', a1), ('x2', a2)]:
+    hist = np.bincount(np.mod(x.astype(np.int64), 10), minlength=10)
+    expected = npts/10
+    chi2 = ((hist-expected)**2/expected).sum()
+    check(f"Simulator seed: {n} mod 10 uniform (chi2={chi2:.2f})", chi2<27.88)
+
+# Explicitly seeded sequences are the same in all instances
+check("Constant seed: distinct values", len(np.unique(b1))>=npts-10)
+check("Constant seed: instances equal", (b1==b2).all())
+check("Variable seed: instances equal", (c1==c2).all())
+check("Variable seed equals constant seed", (c1==b1).all())
+
+# Monte Carlo calls return 0
+check("Monte Carlo calls return 0", all((v(dc1, n)==0).all() for n in ['d1', 'd2', 'e1', 'e2']))
+
+# Generator advances once per call, also in a loop
+check("Loop: instances equal", (f1==f2).all())
+check("Loop: point k equals point 10k+9 of constant seed", (f1[:npts//10]==b1[9::10]).all())
+
+# va_seed changes only the simulator-seeded sequences
+a1s, a2s = v(dc2, 'a1'), v(dc2, 'a2')
+check("va_seed=1: sequences differ from va_seed=0", np.count_nonzero(a1s==a1)==0 and np.count_nonzero(a2s==a2)==0)
+check("va_seed=1: uncorrelated with va_seed=0", abs(np.corrcoef(a1, a1s)[0, 1])<0.01 and abs(np.corrcoef(a2, a2s)[0, 1])<0.01)
+check("va_seed=1: instances uncorrelated", abs(np.corrcoef(a1s, a2s)[0, 1])<0.01)
+check("va_seed=1: explicit seeds unaffected", all((v(dc2, n)==v(dc1, n)).all() for n in ['b1', 'b2', 'c1', 'c2', 'f1', 'f2']))
+
+# Same va_seed reproduces the sequences
+check("va_seed=0 again: sequences reproduced", all((v(dc3, n)==v(dc1, n)).all() for n in ['a1', 'a2', 'b1', 'b2', 'c1', 'c2', 'f1', 'f2']))
+
+if isTest():
+    sys.exit(not all(tests))
+else:
+    import matplotlib.pyplot as plt
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 4.8))
+    fig.suptitle('Random sequences of instances x1 and x2')
+    ax1.plot(a1/2**31, a2/2**31, '.', markersize=1)
+    ax1.set_title('seeded by the simulator')
+    ax2.plot(b1/2**31, b2/2**31, '.', markersize=1)
+    ax2.set_title('constant seed')
+    for ax in (ax1, ax2):
+        ax.set_xlabel('x1')
+        ax.set_ylabel('x2')
+        ax.set_aspect('equal')
+        ax.grid(True)
+    fig.tight_layout()
+    plt.show()
+>>>FILE

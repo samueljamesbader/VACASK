@@ -1,0 +1,48 @@
+Simulating: $finish in a dc sweep and in a transient sweep
+--- dc sweep --- 
+Running analysis 'dc1'.
+Starting sweep, analysis 'dc1'.
+Sweep point: 1/11 (0).
+Sweep point: 2/11 (0.5).
+Sweep point: 3/11 (1).
+Sweep point: 4/11 (1.5).
+Sweep point: 5/11 (2).
+Sweep point: 6/11 (2.5).
+OSDI x1: V=2.5 exceeds vth=2.2, requesting $finish
+OSDI x1: V=2.5 exceeds vth=2.2, requesting $finish
+OSDI x1: final step: t=0, V=2.5
+Sweep finished.
+--- tran sweep --- 
+Running analysis 'tran1'.
+Starting sweep, analysis 'tran1'.
+Sweep point: 1/5 (1).
+OSDI x1: final step: t=0.001, V=1
+Sweep point: 2/5 (2).
+OSDI x1: final step: t=0.001, V=2
+Sweep point: 3/5 (3).
+OSDI x1: V=2.2275 exceeds vth=2.2, requesting $finish
+OSDI x1: V=2.2275 exceeds vth=2.2, requesting $finish
+OSDI x1: final step: t=0.0007425, V=2.2275
+Sweep point: 4/5 (4).
+OSDI x1: V=2.21 exceeds vth=2.2, requesting $finish
+OSDI x1: V=2.21 exceeds vth=2.2, requesting $finish
+OSDI x1: final step: t=0.0005525, V=2.21
+Sweep point: 5/5 (5).
+OSDI x1: V=2.2125 exceeds vth=2.2, requesting $finish
+OSDI x1: V=2.2125 exceeds vth=2.2, requesting $finish
+OSDI x1: final step: t=0.0004425, V=2.2125
+Sweep finished.
+dc sweep: computed 6 of 11 points
+  V(in) = 0
+  V(in) = 0.5
+  V(in) = 1
+  V(in) = 1.5
+  V(in) = 2
+  V(in) = 2.5
+  last V(in) = 2.5 previous V(in) = 2
+tran sweep: computed 5 of 5 transients
+  v1=1 last V(in) = 1 previous V(in) = 0.9925
+  v1=2 last V(in) = 2 previous V(in) = 1.985
+  v1=3 last V(in) = 2.2275 previous V(in) = 2.1975
+  v1=4 last V(in) = 2.21 previous V(in) = 2.17
+  v1=5 last V(in) = 2.2125 previous V(in) = 2.1625

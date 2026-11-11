@@ -1,0 +1,183 @@
+Slew rate limiting with slew()
+
+// slew(x, rate) limits the rate of change of its output to rate in both
+// directions. slew(x, rpos, rneg) limits the rising rate to rpos and the
+// falling rate to rneg (rneg<0).
+//
+// The output of slew() is a hidden state. In every timestep it moves from
+// its value at the last accepted timepoint towards x by at most rate*dt
+// where dt is the timestep. At t=0 there is no limiting and the output
+// equals x. OpenVAF implements slew() this way only when the -s option is
+// given (passed via the cmdline parameter of the load directive). Without
+// -s slew(x, ...) returns x.
+//
+// The input is a pulse from 0V to 1V with 1us edges. Instance x1 limits
+// both edges to 1V/ms so that each edge takes 1ms. Instance x2 limits the
+// rising edge to 2V/ms (0.5ms) and the falling edge to 0.5V/ms (2ms).
+//
+// The same limiters are also driven by a 500Hz sine with 1V amplitude.
+// Its maximal slope is 2*pi*500Hz*1V=3.14V/ms. Instance x3 limits both
+// slopes to 2.7V/ms which is only slightly below that so only the steepest
+// part of the sine around zero crossings is limited, while the top of the
+// sine stays unchanged. Instance x4 limits only the falling slope
+// (rising limit 4V/ms is never reached). Its falling limit 1.5V/ms is so
+// low that the output does not reach the negative peak (-1V) before the
+// sine starts rising again. The output turns at about -0.74V.
+//
+// The test compares the slope of the output in every timestep with the slope
+// of the input. If the slope from the output at the previous timepoint to the
+// input is within the limits, the output follows the input. Otherwise the
+// slope of the output equals the limit.
+
+ground 0
+
+load "slewer.va" cmdline=["-s"]
+
+model vsrc vsource
+model slewsym slewsym
+model slewasym slewasym
+
+vin (in 0) vsrc type="pulse" val0=0 val1=1 delay=0.5m rise=1u fall=1u width=2m
+x1 (in sym) slewsym rate=1k
+x2 (in asym) slewasym rpos=2k rneg=-0.5k
+
+vsin (sin 0) vsrc type="sine" sinedc=0 ampl=1 freq=500
+x3 (sin sinsym) slewsym rate=2.7k
+x4 (sin sinasym) slewasym rpos=4k rneg=-1.5k
+
+control
+  abort always
+
+  // With the default reltol NR may accept the solution of the iteration
+  // before the one that limits the slope (the difference is within the
+  // tolerance), while the committed hidden state is the limited value.
+  options reltol=1e-6
+
+  analysis tran1 tran stop=5m step=10u maxstep=10u
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "slewer.va" <<<FILE
+`include "disciplines.vams"
+
+// Symmetric slew rate limiter
+module slewsym(in, out);
+    input in;
+    output out;
+    electrical in, out;
+
+    (*type="instance"*) parameter real rate = 1 from (0:inf);
+
+    analog begin
+        V(out) <+ slew(V(in), rate);
+    end
+endmodule
+
+// Asymmetric slew rate limiter
+module slewasym(in, out);
+    input in;
+    output out;
+    electrical in, out;
+
+    (*type="instance"*) parameter real rpos = 1 from (0:inf);
+    (*type="instance"*) parameter real rneg = -1 from (-inf:0);
+
+    analog begin
+        V(out) <+ slew(V(in), rpos, rneg);
+    end
+endmodule
+>>>FILE
+
+embed "runme.py" <<<FILE
+from vacask.rawfile import rawread
+from vacask.runtest import *
+import numpy as np
+import sys
+
+# Hidden state is only described by OSDI 0.5 modules
+skipUnlessOsdi(5, "slewer.osdi", "slew()")
+
+tests = []
+
+def check(name, status):
+    tests.append(status)
+    print(name, status)
+
+tran1 = rawread('tran1.raw').get()
+t = tran1['time'].real
+dt = np.diff(t)
+
+# Output, input, rising and falling limit
+cases = [
+    ('sym', 'in', 1e3, -1e3),
+    ('asym', 'in', 2e3, -0.5e3),
+    ('sinsym', 'sin', 2.7e3, -2.7e3),
+    ('sinasym', 'sin', 4e3, -1.5e3),
+]
+
+for out, inp, rpos, rneg in cases:
+    x = tran1[inp].real
+    y = tran1[out].real
+    slope = np.diff(y)/dt
+    # Slope from the output at the previous timepoint to the input
+    target = (x[1:]-y[:-1])/dt
+    # Slope of the input
+    inslope = np.diff(x)/dt
+    limited = (target>rpos) | (target<rneg)
+    following = np.concatenate(([True], ~limited))
+
+    check(f"{out}: no limiting at t=0", y[0]==x[0])
+    check(f"{out}: slope equals slope to input, clipped to limits",
+        (relDiff(slope, np.clip(target, rneg, rpos), 1e-3) < 1e-6).all())
+    check(f"{out}: slope within limits",
+        (slope <= rpos*(1+1e-6)).all() and (slope >= rneg*(1+1e-6)).all())
+    check(f"{out}: output follows input when not limited",
+        (relDiff(y[following], x[following], 1e-9) < 1e-6).all())
+    # Where the output followed the input and the input slope is within the
+    # limits, the output slope equals the input slope
+    same = following[:-1] & (inslope<=rpos) & (inslope>=rneg)
+    check(f"{out}: slope equals input slope when not limited",
+        (relDiff(slope[same], inslope[same], 1e-3) < 1e-6).all())
+
+    # Input slopes that exceed a limit are limited
+    if (inslope>rpos).any():
+        check(f"{out}: rising limit reached", relDiff(slope.max(), rpos, 1e-3) < 1e-6)
+    if (inslope<rneg).any():
+        check(f"{out}: falling limit reached", relDiff(slope.min(), rneg, 1e-3) < 1e-6)
+
+# Edges of the pulse take 1/rate
+for out, rpos, rneg in [('sym', 1e3, -1e3), ('asym', 2e3, -0.5e3)]:
+    y = tran1[out].real
+    rising = t[(y>0) & (y<1) & (t<2.5e-3)]
+    falling = t[(y>0) & (y<1) & (t>2.5e-3)]
+    check(f"{out}: rising edge takes 1/rpos", abs(rising[-1]-rising[0]-1/rpos) < 2e-5)
+    check(f"{out}: falling edge takes -1/rneg", abs(falling[-1]-falling[0]+1/rneg) < 2e-5)
+
+# Top of the sine is not limited, the output of x4 turns at about -0.74V
+check("sinsym: reaches peaks", abs(tran1['sinsym'].real.max()-1) < 1e-3 and abs(tran1['sinsym'].real.min()+1) < 1e-3)
+check("sinasym: turns at -0.74V", abs(tran1['sinasym'].real.min()+0.74) < 0.01)
+
+if isTest():
+    sys.exit(not all(tests))
+else:
+    import matplotlib.pyplot as plt
+
+    fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True)
+    fig.suptitle('Slew rate limiting')
+    ax1.plot(t*1e3, tran1['in'].real, label='in')
+    ax1.plot(t*1e3, tran1['sym'].real, label='slew(x, 1k)')
+    ax1.plot(t*1e3, tran1['asym'].real, label='slew(x, 2k, -0.5k)')
+    ax1.set_ylabel('[V]')
+    ax1.legend(loc='upper right')
+    ax1.grid(True)
+    ax2.plot(t*1e3, tran1['sin'].real, label='sin')
+    ax2.plot(t*1e3, tran1['sinsym'].real, label='slew(x, 2.7k)')
+    ax2.plot(t*1e3, tran1['sinasym'].real, label='slew(x, 4k, -1.5k)')
+    ax2.set_xlabel('time [ms]')
+    ax2.set_ylabel('[V]')
+    ax2.legend(loc='upper right')
+    ax2.grid(True)
+    fig.tight_layout()
+    plt.show()
+>>>FILE

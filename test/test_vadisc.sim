@@ -22,6 +22,8 @@ Signalling discontinuities with $discontinuity
 // The tran_debug option prints "Discontinuity reached, setting order to 1."
 // at every accepted timepoint where the order is reset. With disc=1 this
 // happens also at every comparator transition.
+//
+// The order reset messages are compared with the snapshot in test_vadisc.snap.
 
 ground 0
 
@@ -80,8 +82,11 @@ endmodule
 
 embed "runme.py" <<<FILE
 from vacask.rawfile import rawread
+from vacask.runtest import *
 import numpy as np
-import matplotlib.pyplot as plt
+
+# $discontinuity is only described by OSDI 0.5 modules
+skipUnlessOsdi(5, "comparator.osdi", "$discontinuity")
 
 tran0 = rawread('tran0.raw').get()
 tran1 = rawread('tran1.raw').get()
@@ -89,22 +94,25 @@ tran1 = rawread('tran1.raw').get()
 print("timepoints without $discontinuity:", len(tran0['time']))
 print("timepoints with $discontinuity:   ", len(tran1['time']))
 
-fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True)
-fig.suptitle('Comparator signalling $discontinuity(0)')
-t = tran1['time']*1e3
-ax1.plot(t, tran1['in'], label='in')
-ax1.plot(t, tran1['out'], label='out')
-ax1.plot(t, tran1['cap'], '.-', label='cap')
-ax1.set_ylabel('[V]')
-ax1.legend(loc='upper right')
-ax1.grid(True)
-for name, res in [('disc=0', tran0), ('disc=1', tran1)]:
-    tt = res['time']
-    ax2.semilogy(tt[1:]*1e3, np.diff(tt), '.-', label=name)
-ax2.set_xlabel('time [ms]')
-ax2.set_ylabel('timestep [s]')
-ax2.legend(loc='lower right')
-ax2.grid(True)
-fig.tight_layout()
-plt.show()
+if not isTest():
+    import matplotlib.pyplot as plt
+
+    fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True)
+    fig.suptitle('Comparator signalling $discontinuity(0)')
+    t = tran1['time'].real*1e3
+    ax1.plot(t, tran1['in'].real, label='in')
+    ax1.plot(t, tran1['out'].real, label='out')
+    ax1.plot(t, tran1['cap'].real, '.-', label='cap')
+    ax1.set_ylabel('[V]')
+    ax1.legend(loc='upper right')
+    ax1.grid(True)
+    for name, res in [('disc=0', tran0), ('disc=1', tran1)]:
+        tt = res['time'].real
+        ax2.semilogy(tt[1:]*1e3, np.diff(tt), '.-', label=name)
+    ax2.set_xlabel('time [ms]')
+    ax2.set_ylabel('timestep [s]')
+    ax2.legend(loc='lower right')
+    ax2.grid(True)
+    fig.tight_layout()
+    plt.show()
 >>>FILE
