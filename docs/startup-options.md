@@ -5,6 +5,7 @@
 | Option | Long form | Effect |
 |--------|-----------|--------|
 | `-h` | `--help` | Print help and exit. |
+| `-o <path>` | `--output-dir <path>` | Change to this directory (created if missing) before startup, so it is used instead of the startup directory. Relative input and TOML file arguments are resolved against the original startup directory. |
 | `-dp` | `--dump-paths` | Print the locations of all simulator components (binary, module path, include path, OpenVAF, Python). |
 | `-df` | `--debug-files` | Print each file's path as it is loaded, compiled, or written. |
 | `-se` | `--skip-embed` | Do not extract embedded files from the input file. |
@@ -103,7 +104,7 @@ effect.
 
 When VACASK is launched it performs the following steps in order:
 
-1. Parse command line flags.
+1. Parse command line flags. If `-o` is given, change to the output directory.
 2. Resolve the thread counts from `--ncpu` / `--blas-ncpu` (and `OMP_NUM_THREADS` when a count is `<= 0`).
 3. Apply `SIM_MODULE_PATH`, `SIM_INCLUDE_PATH`, and `SIM_OPENVAF` environment variables if set.
 4. Read [TOML configuration files](startup-paths.md#toml-configuration-files) in order. Later files override earlier ones.

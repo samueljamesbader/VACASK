@@ -19,6 +19,8 @@ char helpText[] =
     /* Usage: programName */ "[options] [<filename>]\n"
     "\nOptions:\n"
     "  -h, --help          print help and exit\n"
+    "  -o <path>, --output-dir <path>\n"
+    "                      output dir (used instead of startup dir)\n"
     "  -dp, --dump-paths   print location of simulator's components\n"
     "  -df, --debug-files  turn on debug output for file operations\n"
     "  -dt, --dump-tables  dump parser tables\n"
@@ -54,6 +56,7 @@ int main(int argc, char**argv) {
     bool noOutput = false;
     std::string extraTomlFile;
     std::string tomlFile;
+    std::string outputDir;
 
     // <=0 means autodetect by OpenMP
     int ncpu = Simulator::defaultNcpu;
@@ -152,6 +155,13 @@ int main(int argc, char**argv) {
             }
             i++;
             tomlFile = argv[i];
+        } else if (arg=="-o" || arg=="--output-dir") {
+            if (i+1>=argc) {
+                Simulator::err() << "Missing output directory.\n";
+                return 1;
+            }
+            i++;
+            outputDir = argv[i];
         } else if (arg=="-n" || arg=="--ncpu") {
             if (i+1>=argc) {
                 Simulator::err() << "Missing number of CPUs.\n";
@@ -172,6 +182,33 @@ int main(int argc, char**argv) {
             }
         } else {
             Simulator::err() << "Unrecognized argument '"+arg+"'.\n";
+            return 1;
+        }
+    }
+
+    // Set current dir to value specified via -o
+    std::string fileArgAbs;
+    if (outputDir.size()>0) {
+        // Resolve path arguments against the startup dir before leaving it
+        std::error_code ec;
+        if (fileArg) {
+            fileArgAbs = std::filesystem::absolute(fileArg, ec).string();
+            fileArg = fileArgAbs.data();
+        }
+        if (extraTomlFile.size()>0) {
+            extraTomlFile = std::filesystem::absolute(extraTomlFile, ec).string();
+        }
+        if (tomlFile.size()>0) {
+            tomlFile = std::filesystem::absolute(tomlFile, ec).string();
+        }
+        std::filesystem::create_directories(outputDir, ec);
+        if (ec) {
+            Simulator::err() << "Failed to create output directory '" << outputDir << "': " << ec.message() << "\n";
+            return 1;
+        }
+        std::filesystem::current_path(outputDir, ec);
+        if (ec) {
+            Simulator::err() << "Failed to change to output directory '" << outputDir << "': " << ec.message() << "\n";
             return 1;
         }
     }
