@@ -471,3 +471,67 @@ def test_demo6():
     fig1.axes[0].set_ylabel('T [deg C]')                                               
     fig1.axes[0].plot(time, Tt)                                                        
     fig1.savefig("d6tran.jpg")
+
+def test_demo7():
+    # Netlist given as a string; its control block holds the dc sweep, which
+    # the CommandInterpreter runs. Between runs a model parameter and an
+    # instance parameter are changed from Python.
+    netlist = """// Single resistor dc sweep
+ground 0
+
+load "spice/resistor.osdi"
+
+model res sp_resistor res=1k
+model vsrc vsource
+
+v1 (1 0) vsrc dc=0
+r1 (1 0) res
+
+control
+  options temp=27 tnom=27
+  save default
+  sweep vs instance="v1" parameter="dc" from=0 to=1 step=0.25
+  analysis dc1 op
+endc
+"""
+    sim.setup()
+    s = Status()
+    tab = ParserTables("")
+    p = Parser(tab)
+    assert p.parseNetlistString(netlist, s), s.message()
+    assert tab.verify(s), s.message()
+    assert tab.processBehaviorals(0, s), s.message()
+    assert tab.writeEmbedded(0, s), s.message()
+
+    comp = OpenvafCompiler()
+    cir  = Circuit(tab, comp, s)
+    assert cir.isValid(), s.message()
+    interp = CommandInterpreter(tab, cir)
+    assert interp.defaultElaboration(s), s.message()
+
+    def run_sweep():
+        rc = interp.run(status=s)
+        assert rc == InterpreterExitStatus.EndReached, s.message()
+        dc1 = rawread("dc1.raw").get()
+        return dc1["vs"], dc1["v1:flow(br)"]
+
+    # change parameter before first sweep (okay b/c default elaboration above)
+    assert cir.setModelParameter("res", "res", Value(4e3), s), s.message()
+    vs, i = run_sweep()
+    assert np.allclose(vs, [0, 0.25, 0.5, 0.75, 1.0])
+    assert np.allclose(i, -vs/4e3)
+
+    # Change model parameter to 1k before second sweep
+    assert cir.setModelParameter("res", "res", Value(1e3), s), s.message()
+    vs, i = run_sweep()
+    assert np.allclose(i, -vs/1e3)
+
+    # Change instance parameter (r=500 overrides the model's res)
+    assert cir.setInstanceParameter("r1", "r", Value(500.0), s), s.message()
+    vs, i = run_sweep()
+    assert np.allclose(i, -vs/500)
+
+    # Errors are reported through the Status
+    s2 = Status()
+    assert not cir.setModelParameter("nosuch", "res", Value(1.0), s2)
+    print("Expected error:", s2.message())

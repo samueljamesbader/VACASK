@@ -45,6 +45,9 @@ if _vacask is not None:
     options = _vacask.options
     from ._vacask.options import *
 
+    interpreter = _vacask.interpreter
+    from ._vacask.interpreter import *
+
     from .helpers import *
 
     # Monkeypath the setup function because it always overwrites the "default module path" set above.

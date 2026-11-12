@@ -633,6 +633,20 @@ pybind11_add_module(_vacask
     python/csrc/py_parseroutput.cpp
     python/csrc/py_simulator.cpp
     python/csrc/py_options.cpp
+    python/csrc/py_cmd.cpp
+
+    # Additional dependencies (for py_cmd) not built into simlib
+    simulator/cmd.cpp
+    simulator/platform.cpp
+    simulator/progressbar.cpp
+)
+target_include_directories(_vacask PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/simulator")
+# Needed by simulator/platform.cpp (same as the sim target)
+target_compile_definitions(_vacask PRIVATE
+    PROGRAM_NAME=${PROGRAM_NAME}
+    PROGRAM_VERSION=${PROGRAM_VERSION}
+    PROGRAM_COPYRIGHT=${PROGRAM_COPYRIGHT}
+    PROGRAM_HOMEPAGE="${PROGRAM_HOMEPAGE}"
 )
 #target_link_options(_vacask PRIVATE "-Wl,-Bstatic")
 target_link_libraries(_vacask PRIVATE simlib ${SIM_EXE_LIBRARIES})
