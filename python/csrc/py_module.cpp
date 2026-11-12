@@ -18,6 +18,7 @@ void InitCircuitModule(py::module &m);
 void InitCompilerModule(py::module &m);
 void InitAnalysisModule(py::module &m);
 void InitOptionsModule(py::module &m);
+void InitInterpreterModule(py::module &m);
 
 PYBIND11_MODULE(_vacask, m, py::mod_gil_not_used()) {
     m.doc() = "VACASK Simulator.";
@@ -88,6 +89,11 @@ PYBIND11_MODULE(_vacask, m, py::mod_gil_not_used()) {
                         return self.parseNetlistString(input);
                     },
                     py::arg("input"))
+            .def("parseNetlistString",
+                    [](sim::Parser &self, const std::string &input, sim::Status& s) {
+                        return self.parseNetlistString(input, s);
+                    },
+                    py::arg("input"), py::arg("s"))
             .def("parseExpression",
                     [](sim::Parser &self, const std::string &input) {
                         return self.parseExpression(input);
@@ -129,5 +135,10 @@ PYBIND11_MODULE(_vacask, m, py::mod_gil_not_used()) {
     { // options
         auto mod_options = m.def_submodule("options");
         InitOptionsModule(mod_options);
+    }
+
+    { // vacask.interpreter
+        auto mod_interpreter = m.def_submodule("interpreter");
+        InitInterpreterModule(mod_interpreter);
     }
 }

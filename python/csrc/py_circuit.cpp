@@ -158,6 +158,25 @@ void InitCircuitModule(py::module &m) {
                 sim::Status s;
                 return c.setInstanceParameter(sim::Id(name), sim::Id(param), v, s);
             }
+        )
+        .def("setInstanceParameter",
+            [](sim::Circuit& c, std::string name, std::string param, const sim::Value& v, sim::Status& s) {
+                return c.setInstanceParameter(sim::Id(name), sim::Id(param), v, s);
+            },
+            py::arg("name"), py::arg("param"), py::arg("value"), py::arg("status")
+        )
+        .def("modelParameter",
+            [](sim::Circuit& c, std::string name, std::string param) {
+                sim::Status s;
+                return c.modelParameter(sim::Id(name), sim::Id(param), s);
+            },
+            py::arg("name"), py::arg("param")
+        )
+        .def("setModelParameter",
+            [](sim::Circuit& c, std::string name, std::string param, const sim::Value& v, sim::Status& s) {
+                return c.setModelParameter(sim::Id(name), sim::Id(param), v, s);
+            },
+            py::arg("name"), py::arg("param"), py::arg("value"), py::arg("status")
         );
 
     py::class_<sim::SourceCompiler>(m, "SourceCompiler");
