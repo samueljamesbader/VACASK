@@ -220,15 +220,15 @@ std::tuple<bool,bool> OsdiDevice::writeParameter(OsdiFile::OsdiParameterId osdiI
             break;
         }
         case Value::Type::String: {
-            auto ptr = (char**)(descriptor_->access(coreInst, coreMod, osdiId, flags));
-            auto& src = vwrite->val<const String>();
-            // Check for change
-            changed = !*ptr || (src != *ptr);
-            // Free old value and allocate new
             auto [ok, wasGiven] = parameterGiven(osdiId, coreMod, coreInst, s);
             if (!ok) {
                 return std::make_tuple(false, false);
             }
+            auto ptr = (char**)(descriptor_->access(coreInst, coreMod, osdiId, flags));
+            auto& src = vwrite->val<const String>();
+            // Check for change
+            changed = !wasGiven || !*ptr || (src != *ptr);
+            // Free old value and allocate new
             if (wasGiven) {
                 free(*ptr);
             }
