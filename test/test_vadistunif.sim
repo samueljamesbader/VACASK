@@ -17,14 +17,16 @@ Uniformly distributed random integers with $dist_uniform
 // d: $dist_uniform over [0, 999]
 //
 // The module is compiled twice, as du with the default generator and as
-// duieee with the IEEE 1364-2005 generator (--ieee1364 option). Both are
+// duieee with the IEEE 1364-2005 generator (--ieee1364 option). Both
 // include the same module body.
 //
-// The sweep has 100000 points. For both generators the test checks that
-// the values are integers in the closed interval, that both interval ends
-// are reached, and that the distribution of the values and of the pairs of
-// consecutive values is uniform (chi-square test). The values must be equal
-// to the values computed by a Python implementation of the generators.
+// The sweep has 100000 points. For both generators the values must be equal
+// to the values computed by a Python implementation of the generators. The
+// test checks that the values are integers in the closed interval and that
+// both interval ends are reached. Their mean, variance, and distribution
+// (chi-square test) are compared with the discrete uniform distribution from
+// scipy. Consecutive values must be uncorrelated and the distribution of the
+// pairs of consecutive values must be uniform (chi-square test).
 
 ground 0
 
@@ -89,7 +91,9 @@ endmodule
 embed "runme.py" <<<FILE
 from vacask.rawfile import rawread
 from vacask.runtest import *
+from scipy import stats
 import numpy as np
+import math
 import sys
 
 # Hidden state is only described by OSDI 0.5 modules
@@ -155,15 +159,80 @@ def sequence(gen, seed, *args):
         seed, out[k] = gen(seed, *args)
     return out
 
-# Chi-square critical values at 0.1% significance for given degrees of freedom
-chi2crit = { 1: 10.83, 3: 16.27, 12: 32.91, 168: 230.38, 999: 1142.85 }
+# Probabilities of integers k=lo..hi where lo and hi are the tail quantiles
+# of dist, tails are merged into the first and the last integer. Values of
+# a continuous distribution are rounded to the nearest integer.
+def intprobs(dist, discrete, tail):
+    lo = math.floor(dist.ppf(tail))
+    hi = math.ceil(dist.isf(tail))
+    k = np.arange(lo, hi+1)
+    if discrete:
+        p = dist.pmf(k)
+        p[0] = dist.cdf(lo)
+        p[-1] = dist.sf(hi-1)
+    else:
+        p = np.diff(dist.cdf(np.arange(lo-1, hi+1)+0.5))
+        p[0] = dist.cdf(lo+0.5)
+        p[-1] = dist.sf(hi-0.5)
+    return k, p
 
-def chi2(hist):
-    expected = hist.sum()/hist.size
-    return ((hist-expected)**2/expected).sum()
+# Histogram of values over integers k, tails are merged into the end bins
+def hist(v, k):
+    return np.bincount(np.clip(v.astype(np.int64), k[0], k[-1])-k[0], minlength=len(k))
 
-# (node, seed, start, end)
-cases = [ ('a', 1, -5, 7), ('b', 2, 0, 1), ('c', 3, 4, 4), ('d', 4, 0, 999) ]
+# Merge adjacent bins until each one expects at least 5 values
+def merge(h, e):
+    ho, eo = [], []
+    hs = es = 0
+    for a, b in zip(h, e):
+        hs += a
+        es += b
+        if es>=5:
+            ho.append(hs)
+            eo.append(es)
+            hs = es = 0
+    ho[-1] += hs
+    eo[-1] += es
+    return np.array(ho), np.array(eo)
+
+# Compare values with the integer distribution obtained from scipy distribution dist
+def checkdist(name, v, dist, discrete):
+    _, var, kurt = dist.stats(moments='mvk')
+    if np.isfinite(var):
+        # Moments of the integer distribution, within 4 standard errors
+        k, p = intprobs(dist, discrete, 1e-12)
+        m = (k*p).sum()
+        d = k-m
+        var = (d**2*p).sum()
+        sm = v.mean()
+        check(f"{name}: mean (m={sm:.4g}, expected {m:.4g})", abs(sm-m)<4*math.sqrt(var/npts))
+        if np.isfinite(kurt):
+            mu4 = (d**4*p).sum()
+            # Variance around the exact mean
+            sv = ((v-m)**2).mean()
+            check(f"{name}: variance (v={sv:.4g}, expected {var:.4g})", abs(sv-var)<=4*math.sqrt((mu4-var**2)/npts))
+
+    # Distribution of values, chi-square test at 0.1% significance
+    k, p = intprobs(dist, discrete, 1e-6)
+    h, e = merge(hist(v, k), npts*p)
+    c2 = ((h-e)**2/e).sum()
+    dof = len(e)-1
+    check(f"{name}: distribution (chi2={c2:.2f}, dof={dof})", c2<stats.chi2.ppf(0.999, dof))
+
+    # Consecutive values are uncorrelated, rank correlation within 4 standard errors
+    r = stats.spearmanr(v[:-1], v[1:]).statistic
+    check(f"{name}: consecutive values uncorrelated (r={r:.4f})", abs(r)<4/math.sqrt(npts))
+
+fname = '$dist_uniform'
+discrete = True
+
+# (node, seed, arguments, scipy distribution or constant value)
+cases = [
+    ('a', 1, (-5, 7), stats.randint(-5, 8)),
+    ('b', 2, (0, 1), stats.randint(0, 2)),
+    ('c', 3, (4, 4), 4),
+    ('d', 4, (0, 999), stats.randint(0, 1000)),
+]
 
 # (name, node suffix, generator)
 gens = [ ('default', '', uniform_int), ('IEEE', 'i', uniform_int_ieee) ]
@@ -173,56 +242,52 @@ x = { n+sfx: dc1[n+sfx].real for n, *_ in cases for _, sfx, _ in gens }
 check("Number of points", len(x['a'])==npts)
 
 for g, sfx, gen in gens:
-    for n, seed, lo, hi in cases:
+    for n, seed, args, dist in cases:
         v = x[n+sfx]
-        nv = hi-lo+1
         name = f"{g} {n}"
 
         # Values computed by the Python implementation of the generator
-        ref = sequence(gen, seed, lo, hi)
+        ref = sequence(gen, seed, *args)
         check(f"{name}: matches generator ({np.count_nonzero(v!=ref)} mismatches)", (v==ref).all())
 
-        if nv==1:
-            check(f"{name}: start==end returns start", (v==lo).all())
+        if isinstance(dist, int):
+            check(f"{name}: always returns {dist}", (v==dist).all())
             continue
 
+        lo, hi = args
+        nv = hi-lo+1
         check(f"{name}: values are integers", (v==np.round(v)).all())
         check(f"{name}: values in [{lo}, {hi}]", ((v>=lo) & (v<=hi)).all())
         check(f"{name}: both ends reached", v.min()==lo and v.max()==hi)
+        checkdist(name, v, dist, discrete)
 
-        # Distribution of values
-        k = v.astype(np.int64)-lo
-        c2 = chi2(np.bincount(k, minlength=nv))
-        check(f"{name}: values uniform (chi2={c2:.2f})", c2<chi2crit[nv-1])
-
-        # Distribution of pairs of consecutive values
+        # Distribution of pairs of consecutive values, chi-square test at 0.1% significance
         if nv*nv<=npts/10:
-            c2 = chi2(np.bincount(k[:-1]*nv+k[1:], minlength=nv*nv))
-            check(f"{name}: consecutive pairs uniform (chi2={c2:.2f})", c2<chi2crit[nv*nv-1])
+            k = v.astype(np.int64)-lo
+            h = np.bincount(k[:-1]*nv+k[1:], minlength=nv*nv)
+            e = h.sum()/h.size
+            c2 = ((h-e)**2/e).sum()
+            check(f"{name}: consecutive pairs uniform (chi2={c2:.2f})", c2<stats.chi2.ppf(0.999, nv*nv-1))
 
 if isTest():
     sys.exit(not all(tests))
 else:
     import matplotlib.pyplot as plt
 
-    plotted = [ c for c in cases if c[3]>c[2] ]
-    fig, axes = plt.subplots(len(gens), len(plotted), figsize=(12, 7))
-    fig.suptitle('$dist_uniform histograms, 100000 samples')
+    plotted = [ c for c in cases if not isinstance(c[3], int) ]
+    fig, axes = plt.subplots(len(gens), len(plotted), figsize=(12, 7), squeeze=False)
+    fig.suptitle(f'{fname} histograms, {npts} samples')
     for row, (g, sfx, _) in zip(axes, gens):
-        for ax, (n, _, lo, hi) in zip(row, plotted):
-            nv = hi-lo+1
-            hist = np.bincount(x[n+sfx].astype(np.int64)-lo, minlength=nv)
-            vals = np.arange(lo, hi+1)
-            if nv<=20:
-                ax.bar(vals, hist, width=0.8)
-                ax.set_xticks(vals)
-            else:
-                ax.stairs(hist, np.arange(lo, hi+2)-0.5)
-            ax.axhline(npts/nv, color='k', linestyle='--', label='expected')
-            ax.set_title(f'{g}, [{lo}, {hi}]')
+        for ax, (n, _, args, dist) in zip(row, plotted):
+            # At most 50 bins
+            k, p = intprobs(dist, discrete, 1e-3)
+            idx = np.arange(0, len(k), math.ceil(len(k)/50))
+            edges = np.append(k[idx], k[-1]+1)-0.5
+            ax.stairs(np.add.reduceat(hist(x[n+sfx], k), idx), edges, fill=True, alpha=0.5, label='simulated')
+            ax.stairs(npts*np.add.reduceat(p, idx), edges, color='k', label='expected')
+            ax.set_title(f"{g}, {fname}(s, {', '.join(map(str, args))})", fontsize=9)
             ax.set_xlabel('value')
             ax.set_ylabel('count')
-            ax.set_ylim(0, 1.2*hist.max())
             ax.legend(loc='lower right')
             ax.grid(True)
     fig.tight_layout()

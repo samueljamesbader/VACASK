@@ -20,11 +20,11 @@ Normally distributed random integers with $dist_normal
 // dnieee with the IEEE 1364-2005 generator (--ieee1364 option). Both
 // include the same module body.
 //
-// The sweep has 100000 points. For both generators the test checks that
-// the values are integers, that their mean and standard deviation match,
-// that the distribution matches the rounded normal distribution (chi-square
-// test), and that consecutive values are uncorrelated. The values must be
-// equal to the values computed by a Python implementation of the generators.
+// The sweep has 100000 points. For both generators the values must be equal
+// to the values computed by a Python implementation of the generators. The
+// test checks that the values are integers, and compares their mean,
+// variance, and distribution (chi-square test) with the rounded normal
+// distribution from scipy. Consecutive values must be uncorrelated.
 
 ground 0
 
@@ -89,6 +89,7 @@ endmodule
 embed "runme.py" <<<FILE
 from vacask.rawfile import rawread
 from vacask.runtest import *
+from scipy import stats
 import numpy as np
 import math
 import sys
@@ -145,15 +146,27 @@ def normal(s, mean, sd, uni):
         ss = v1*v1+v2*v2
     return s, v1*math.sqrt(-2.0*math.log(ss)/ss)*sd+mean
 
-# rtl_dist_normal_alt(), rounds half away from zero
+# C round(), half away from zero, saturated to the int32_t range
+def round_alt(r):
+    a = abs(r)
+    q = math.floor(a)
+    if a-q>=0.5:
+        q += 1
+    return min(max(math.copysign(q, r), -2147483648.0), 2147483647.0)
+
+# IEEE rounding, (int32_t)(r+0.5) mirrored for negative r
+def round_ieee(r):
+    return int(r+0.5) if r>=0 else -int(-r+0.5)
+
+# rtl_dist_normal_alt()
 def normal_int(s, mean, sd):
-    s, r = normal(s, mean, sd, uniform)
-    return s, math.copysign(math.floor(abs(r)+0.5), r)
+    s, r = normal(s, float(mean), float(sd), uniform)
+    return s, round_alt(r)
 
 # rtl_dist_normal()
 def normal_int_ieee(s, mean, sd):
     s, r = normal(s, mean, sd, uniform_ieee)
-    return s, int(r+0.5) if r>=0 else -int(-r+0.5)
+    return s, round_ieee(r)
 
 def sequence(gen, seed, *args):
     out = np.empty(npts)
@@ -161,29 +174,80 @@ def sequence(gen, seed, *args):
         seed, out[k] = gen(seed, *args)
     return out
 
-# Normal cumulative distribution function
-def cdf(x, mu, sd):
-    return 0.5*(1+math.erf((x-mu)/(sd*math.sqrt(2))))
+# Probabilities of integers k=lo..hi where lo and hi are the tail quantiles
+# of dist, tails are merged into the first and the last integer. Values of
+# a continuous distribution are rounded to the nearest integer.
+def intprobs(dist, discrete, tail):
+    lo = math.floor(dist.ppf(tail))
+    hi = math.ceil(dist.isf(tail))
+    k = np.arange(lo, hi+1)
+    if discrete:
+        p = dist.pmf(k)
+        p[0] = dist.cdf(lo)
+        p[-1] = dist.sf(hi-1)
+    else:
+        p = np.diff(dist.cdf(np.arange(lo-1, hi+1)+0.5))
+        p[0] = dist.cdf(lo+0.5)
+        p[-1] = dist.sf(hi-0.5)
+    return k, p
 
-# Bin edges at half-integers, bins are w integers wide and cover mean+-3.5sd,
-# the tails are merged into the first and the last bin
-def bins(mu, sd, w):
-    return np.arange(math.floor(mu-3.5*sd), math.ceil(mu+3.5*sd)+w, w)-0.5
+# Histogram of values over integers k, tails are merged into the end bins
+def hist(v, k):
+    return np.bincount(np.clip(v.astype(np.int64), k[0], k[-1])-k[0], minlength=len(k))
 
-# Probabilities of bins for rounded normal distribution
-def probs(edges, mu, sd):
-    return np.diff([0]+[cdf(e, mu, sd) for e in edges]+[1])
+# Merge adjacent bins until each one expects at least 5 values
+def merge(h, e):
+    ho, eo = [], []
+    hs = es = 0
+    for a, b in zip(h, e):
+        hs += a
+        es += b
+        if es>=5:
+            ho.append(hs)
+            eo.append(es)
+            hs = es = 0
+    ho[-1] += hs
+    eo[-1] += es
+    return np.array(ho), np.array(eo)
 
-# Chi-square critical value at 0.1% significance (Wilson-Hilferty approximation)
-def chi2crit(dof):
-    return dof*(1-2/(9*dof)+3.090*math.sqrt(2/(9*dof)))**3
+# Compare values with the integer distribution obtained from scipy distribution dist
+def checkdist(name, v, dist, discrete):
+    _, var, kurt = dist.stats(moments='mvk')
+    if np.isfinite(var):
+        # Moments of the integer distribution, within 4 standard errors
+        k, p = intprobs(dist, discrete, 1e-12)
+        m = (k*p).sum()
+        d = k-m
+        var = (d**2*p).sum()
+        sm = v.mean()
+        check(f"{name}: mean (m={sm:.4g}, expected {m:.4g})", abs(sm-m)<4*math.sqrt(var/npts))
+        if np.isfinite(kurt):
+            mu4 = (d**4*p).sum()
+            # Variance around the exact mean
+            sv = ((v-m)**2).mean()
+            check(f"{name}: variance (v={sv:.4g}, expected {var:.4g})", abs(sv-var)<=4*math.sqrt((mu4-var**2)/npts))
 
-# Histogram of values in bins defined by edges
-def hist(v, edges):
-    return np.bincount(np.searchsorted(edges, v), minlength=len(edges)+1)
+    # Distribution of values, chi-square test at 0.1% significance
+    k, p = intprobs(dist, discrete, 1e-6)
+    h, e = merge(hist(v, k), npts*p)
+    c2 = ((h-e)**2/e).sum()
+    dof = len(e)-1
+    check(f"{name}: distribution (chi2={c2:.2f}, dof={dof})", c2<stats.chi2.ppf(0.999, dof))
 
-# (node, seed, mean, standard deviation, bin width)
-cases = [ ('a', 1, 10, 3, 1), ('b', 2, -100, 1000, 100), ('c', 3, 4, 0, 1), ('d', 4, -3, 2, 1) ]
+    # Consecutive values are uncorrelated, rank correlation within 4 standard errors
+    r = stats.spearmanr(v[:-1], v[1:]).statistic
+    check(f"{name}: consecutive values uncorrelated (r={r:.4f})", abs(r)<4/math.sqrt(npts))
+
+fname = '$dist_normal'
+discrete = False
+
+# (node, seed, arguments, scipy distribution or constant value)
+cases = [
+    ('a', 1, (10, 3), stats.norm(10, 3)),
+    ('b', 2, (-100, 1000), stats.norm(-100, 1000)),
+    ('c', 3, (4, 0), 4),
+    ('d', 4, (-3, 2), stats.norm(-3, 2)),
+]
 
 # (name, node suffix, generator)
 gens = [ ('default', '', normal_int), ('IEEE', 'i', normal_int_ieee) ]
@@ -193,55 +257,38 @@ x = { n+sfx: dc1[n+sfx].real for n, *_ in cases for _, sfx, _ in gens }
 check("Number of points", len(x['a'])==npts)
 
 for g, sfx, gen in gens:
-    for n, seed, mu, sd, w in cases:
+    for n, seed, args, dist in cases:
         v = x[n+sfx]
         name = f"{g} {n}"
 
         # Values computed by the Python implementation of the generator
-        ref = sequence(gen, seed, mu, sd)
+        ref = sequence(gen, seed, *args)
         check(f"{name}: matches generator ({np.count_nonzero(v!=ref)} mismatches)", (v==ref).all())
 
-        if sd==0:
-            check(f"{name}: zero standard deviation returns mean", (v==mu).all())
+        if isinstance(dist, int):
+            check(f"{name}: always returns {dist}", (v==dist).all())
             continue
 
         check(f"{name}: values are integers", (v==np.round(v)).all())
-
-        # Mean within 4 standard errors
-        m = v.mean()
-        check(f"{name}: mean (m={m:.4g})", abs(m-mu)<4*sd/math.sqrt(npts))
-
-        # Rounding adds variance 1/12, standard deviation within 4 standard errors
-        s = v.std()
-        check(f"{name}: standard deviation (s={s:.4g})", abs(s-math.sqrt(sd**2+1/12))<4*sd/math.sqrt(2*npts))
-
-        # Distribution of values
-        edges = bins(mu, sd, w)
-        expected = npts*probs(edges, mu, sd)
-        c2 = ((hist(v, edges)-expected)**2/expected).sum()
-        dof = len(expected)-1
-        check(f"{name}: distribution (chi2={c2:.2f}, dof={dof})", c2<chi2crit(dof))
-
-        # Consecutive values are uncorrelated, bound is about 3 standard deviations
-        r = np.corrcoef(v[:-1], v[1:])[0, 1]
-        check(f"{name}: consecutive values uncorrelated (r={r:.4f})", abs(r)<0.01)
+        checkdist(name, v, dist, discrete)
 
 if isTest():
     sys.exit(not all(tests))
 else:
     import matplotlib.pyplot as plt
 
-    plotted = [ c for c in cases if c[3]>0 ]
-    fig, axes = plt.subplots(len(gens), len(plotted), figsize=(12, 7))
-    fig.suptitle('$dist_normal histograms, 100000 samples')
+    plotted = [ c for c in cases if not isinstance(c[3], int) ]
+    fig, axes = plt.subplots(len(gens), len(plotted), figsize=(12, 7), squeeze=False)
+    fig.suptitle(f'{fname} histograms, {npts} samples, tails in end bins')
     for row, (g, sfx, _) in zip(axes, gens):
-        for ax, (n, _, mu, sd, w) in zip(row, plotted):
-            edges = bins(mu, sd, w)
-            h = hist(x[n+sfx], edges)[1:-1]
-            expected = npts*probs(edges, mu, sd)[1:-1]
-            ax.stairs(h, edges, fill=True, alpha=0.5, label='simulated')
-            ax.stairs(expected, edges, color='k', label='expected')
-            ax.set_title(f'{g}, mean={mu}, sd={sd}')
+        for ax, (n, _, args, dist) in zip(row, plotted):
+            # At most 50 bins
+            k, p = intprobs(dist, discrete, 1e-3)
+            idx = np.arange(0, len(k), math.ceil(len(k)/50))
+            edges = np.append(k[idx], k[-1]+1)-0.5
+            ax.stairs(np.add.reduceat(hist(x[n+sfx], k), idx), edges, fill=True, alpha=0.5, label='simulated')
+            ax.stairs(npts*np.add.reduceat(p, idx), edges, color='k', label='expected')
+            ax.set_title(f"{g}, {fname}(s, {', '.join(map(str, args))})", fontsize=9)
             ax.set_xlabel('value')
             ax.set_ylabel('count')
             ax.legend(loc='upper right')

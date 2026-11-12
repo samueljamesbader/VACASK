@@ -1,0 +1,331 @@
+Student's t distributed random integers with $dist_t
+
+// $dist_t(seed, degree_of_freedom) returns a random integer, a Student's t
+// distributed value rounded to the nearest integer. The seed variable is the
+// generator state, every call advances it. Because the seed variables are
+// read before they are assigned, they are hidden state variables kept from
+// the last accepted point. OpenVAF detects such variables only when the -s
+// option is given (passed via the cmdline parameter of the load directive).
+// Every point of the op sweep therefore produces new random numbers. The
+// seeds are initialized in analog initial.
+//
+// The module outputs four random sequences as voltages of nodes a-d.
+//
+// a: $dist_t with 1 degree of freedom (Cauchy distribution)
+// b: $dist_t with 3 degrees of freedom
+// c: $dist_t with 0 degrees of freedom, always returns 0 without advancing
+//    the seed
+// d: $dist_t with 30 degrees of freedom
+//
+// The module is compiled twice, as dt with the default generator and as
+// dtieee with the IEEE 1364-2005 generator (--ieee1364 option). Both
+// include the same module body.
+//
+// The sweep has 100000 points. For both generators the values must be equal
+// to the values computed by a Python implementation of the generators. The
+// test checks that the values are integers, and compares their distribution
+// (chi-square test) with the rounded t distribution from scipy. The mean is
+// checked only where the variance is finite (b, d), the variance only where
+// the kurtosis is finite (d). Consecutive values must be uncorrelated.
+
+ground 0
+
+load "dt.va" cmdline=["-s"]
+load "dtieee.va" cmdline=["-s", "--ieee1364"]
+
+model vsrc vsource
+model dt dt
+model dtieee dtieee
+
+vin (in 0) vsrc dc=0
+x1 (a b c d) dt
+x2 (ai bi ci di) dtieee
+
+control
+  abort always
+
+  sweep pt instance="vin" parameter="dc" from=0 to=99999 mode="lin" points=99999
+    analysis dc1 op
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "dt.vams" <<<FILE
+    output a, b, c, d;
+    electrical a, b, c, d;
+
+    // Seed variables
+    integer s1, s2, s3, s4;
+
+    analog initial begin
+        s1 = 1;
+        s2 = 2;
+        s3 = 3;
+        s4 = 4;
+    end
+
+    analog begin
+        V(a) <+ $dist_t(s1, 1);
+        V(b) <+ $dist_t(s2, 3);
+        V(c) <+ $dist_t(s3, 0);
+        V(d) <+ $dist_t(s4, 30);
+    end
+>>>FILE
+
+embed "dt.va" <<<FILE
+`include "disciplines.vams"
+
+module dt(a, b, c, d);
+`include "dt.vams"
+endmodule
+>>>FILE
+
+embed "dtieee.va" <<<FILE
+`include "disciplines.vams"
+
+module dtieee(a, b, c, d);
+`include "dt.vams"
+endmodule
+>>>FILE
+
+embed "runme.py" <<<FILE
+from vacask.rawfile import rawread
+from vacask.runtest import *
+from scipy import stats
+import numpy as np
+import math
+import sys
+
+# Hidden state is only described by OSDI 0.5 modules
+skipUnlessOsdi(5, "dt.osdi", "hidden state")
+
+tests = []
+
+def check(name, status):
+    tests.append(status)
+    print(name, status)
+
+dc1 = rawread('dc1.raw').get()
+npts = 100000
+
+# Python implementation of the generators in OpenVAF's stdlib.c,
+# the generator state is kept as an unsigned 32-bit integer
+M32 = 0xffffffff
+
+def fmix32(h):
+    h ^= h >> 16
+    h = (h*0x85ebca6b) & M32
+    h ^= h >> 13
+    h = (h*0xc2b2ae35) & M32
+    h ^= h >> 16
+    return h
+
+def lcg(s):
+    return (69069*s+1) & M32
+
+# Default generator, uniform_alt()
+def uniform(s, a, b):
+    s = lcg(s)
+    u = (fmix32(s)+0.5)*2.0**-32
+    return s, a*(1.0-u)+b*u
+
+# IEEE 1364-2005 generator, uniform()
+def uniform_ieee(s, start, end):
+    if s==0:
+        s = 259341593
+    a, b = (0.0, 2147483647.0) if start>=end else (float(start), float(end))
+    s = lcg(s)
+    c = 1.0+(s >> 9)*2.0**-23
+    c = c+c*2.0**-23
+    return s, (b-a)*(c-1.0)+a
+
+# C round(), half away from zero, saturated to the int32_t range
+def round_alt(r):
+    a = abs(r)
+    q = math.floor(a)
+    if a-q>=0.5:
+        q += 1
+    return min(max(math.copysign(q, r), -2147483648.0), 2147483647.0)
+
+# IEEE rounding, (int32_t)(r+0.5) mirrored for negative r
+def round_ieee(r):
+    return int(r+0.5) if r>=0 else -int(-r+0.5)
+
+# exponential()/exponential_alt()
+def exponential(s, mean, uni):
+    s, n = uni(s, 0, 1)
+    if n!=0.0:
+        n = -math.log(n)*mean
+    return s, n
+
+# Polar method, normal()
+def normal(s, mean, sd, uni):
+    ss = 1.0
+    while ss>=1.0 or ss==0.0:
+        s, v1 = uni(s, -1, 1)
+        s, v2 = uni(s, -1, 1)
+        ss = v1*v1+v2*v2
+    return s, v1*math.sqrt(-2.0*math.log(ss)/ss)*sd+mean
+
+# chi_square()
+def chi_square_ieee(s, df):
+    if df%2:
+        s, x = normal(s, 0, 1, uniform_ieee)
+        x = x*x
+    else:
+        x = 0.0
+    for k in range(2, df+1, 2):
+        s, e = exponential(s, 1, uniform_ieee)
+        x = x+2*e
+    return s, x
+
+# t_alt() via rtl_dist_t_alt(), Bailey's polar method
+def t_int(s, df):
+    if df<=0:
+        return s, 0
+    n = float(df)
+    while True:
+        s, U = uniform(s, -1, 1)
+        s, V = uniform(s, -1, 1)
+        W = U*U+V*V
+        if W<1.0:
+            break
+    return s, round_alt(U*math.sqrt(n*math.expm1(-2.0*math.log(W)/n)/W))
+
+# t() via rtl_dist_t()
+def t_int_ieee(s, df):
+    if df<=0:
+        return s, 0
+    s, chi2 = chi_square_ieee(s, df)
+    root = math.sqrt(chi2/df)
+    s, z = normal(s, 0, 1, uniform_ieee)
+    return s, round_ieee(z/root)
+
+def sequence(gen, seed, *args):
+    out = np.empty(npts)
+    for k in range(npts):
+        seed, out[k] = gen(seed, *args)
+    return out
+
+# Probabilities of integers k=lo..hi where lo and hi are the tail quantiles
+# of dist, tails are merged into the first and the last integer. Values of
+# a continuous distribution are rounded to the nearest integer.
+def intprobs(dist, discrete, tail):
+    lo = math.floor(dist.ppf(tail))
+    hi = math.ceil(dist.isf(tail))
+    k = np.arange(lo, hi+1)
+    if discrete:
+        p = dist.pmf(k)
+        p[0] = dist.cdf(lo)
+        p[-1] = dist.sf(hi-1)
+    else:
+        p = np.diff(dist.cdf(np.arange(lo-1, hi+1)+0.5))
+        p[0] = dist.cdf(lo+0.5)
+        p[-1] = dist.sf(hi-0.5)
+    return k, p
+
+# Histogram of values over integers k, tails are merged into the end bins
+def hist(v, k):
+    return np.bincount(np.clip(v.astype(np.int64), k[0], k[-1])-k[0], minlength=len(k))
+
+# Merge adjacent bins until each one expects at least 5 values
+def merge(h, e):
+    ho, eo = [], []
+    hs = es = 0
+    for a, b in zip(h, e):
+        hs += a
+        es += b
+        if es>=5:
+            ho.append(hs)
+            eo.append(es)
+            hs = es = 0
+    ho[-1] += hs
+    eo[-1] += es
+    return np.array(ho), np.array(eo)
+
+# Compare values with the integer distribution obtained from scipy distribution dist
+def checkdist(name, v, dist, discrete):
+    _, var, kurt = dist.stats(moments='mvk')
+    if np.isfinite(var):
+        # Moments of the integer distribution, within 4 standard errors
+        k, p = intprobs(dist, discrete, 1e-12)
+        m = (k*p).sum()
+        d = k-m
+        var = (d**2*p).sum()
+        sm = v.mean()
+        check(f"{name}: mean (m={sm:.4g}, expected {m:.4g})", abs(sm-m)<4*math.sqrt(var/npts))
+        if np.isfinite(kurt):
+            mu4 = (d**4*p).sum()
+            # Variance around the exact mean
+            sv = ((v-m)**2).mean()
+            check(f"{name}: variance (v={sv:.4g}, expected {var:.4g})", abs(sv-var)<=4*math.sqrt((mu4-var**2)/npts))
+
+    # Distribution of values, chi-square test at 0.1% significance
+    k, p = intprobs(dist, discrete, 1e-6)
+    h, e = merge(hist(v, k), npts*p)
+    c2 = ((h-e)**2/e).sum()
+    dof = len(e)-1
+    check(f"{name}: distribution (chi2={c2:.2f}, dof={dof})", c2<stats.chi2.ppf(0.999, dof))
+
+    # Consecutive values are uncorrelated, rank correlation within 4 standard errors
+    r = stats.spearmanr(v[:-1], v[1:]).statistic
+    check(f"{name}: consecutive values uncorrelated (r={r:.4f})", abs(r)<4/math.sqrt(npts))
+
+fname = '$dist_t'
+discrete = False
+
+# (node, seed, arguments, scipy distribution or constant value)
+cases = [
+    ('a', 1, (1,), stats.t(1)),
+    ('b', 2, (3,), stats.t(3)),
+    ('c', 3, (0,), 0),
+    ('d', 4, (30,), stats.t(30)),
+]
+
+# (name, node suffix, generator)
+gens = [ ('default', '', t_int), ('IEEE', 'i', t_int_ieee) ]
+
+x = { n+sfx: dc1[n+sfx].real for n, *_ in cases for _, sfx, _ in gens }
+
+check("Number of points", len(x['a'])==npts)
+
+for g, sfx, gen in gens:
+    for n, seed, args, dist in cases:
+        v = x[n+sfx]
+        name = f"{g} {n}"
+
+        # Values computed by the Python implementation of the generator
+        ref = sequence(gen, seed, *args)
+        check(f"{name}: matches generator ({np.count_nonzero(v!=ref)} mismatches)", (v==ref).all())
+
+        if isinstance(dist, int):
+            check(f"{name}: always returns {dist}", (v==dist).all())
+            continue
+
+        check(f"{name}: values are integers", (v==np.round(v)).all())
+        checkdist(name, v, dist, discrete)
+
+if isTest():
+    sys.exit(not all(tests))
+else:
+    import matplotlib.pyplot as plt
+
+    plotted = [ c for c in cases if not isinstance(c[3], int) ]
+    fig, axes = plt.subplots(len(gens), len(plotted), figsize=(12, 7), squeeze=False)
+    fig.suptitle(f'{fname} histograms, {npts} samples, tails in end bins')
+    for row, (g, sfx, _) in zip(axes, gens):
+        for ax, (n, _, args, dist) in zip(row, plotted):
+            # At most 50 bins
+            k, p = intprobs(dist, discrete, 1e-3)
+            idx = np.arange(0, len(k), math.ceil(len(k)/50))
+            edges = np.append(k[idx], k[-1]+1)-0.5
+            ax.stairs(np.add.reduceat(hist(x[n+sfx], k), idx), edges, fill=True, alpha=0.5, label='simulated')
+            ax.stairs(npts*np.add.reduceat(p, idx), edges, color='k', label='expected')
+            ax.set_title(f"{g}, {fname}(s, {', '.join(map(str, args))})", fontsize=9)
+            ax.set_xlabel('value')
+            ax.set_ylabel('count')
+            ax.legend(loc='upper right')
+            ax.grid(True)
+    fig.tight_layout()
+    plt.show()
+>>>FILE
