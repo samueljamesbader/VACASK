@@ -17,6 +17,10 @@ steps:
     image: ubuntu:24.04
     # One step, because build-vacask.sh looks for Boost under /tmp and each
     # step runs in its own container.
+    environment:
+      # Runners report 24 CPUs, but each test has a 20 s timeout and the
+      # runner is shared
+      CTEST_PARALLEL_LEVEL: 4
     commands:
       - ci/install-deps.sh
       - ci/build-openvaf.sh "$CI_WORKSPACE/openvaf-cache"
