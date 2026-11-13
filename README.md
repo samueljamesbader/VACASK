@@ -518,7 +518,7 @@ Some tests need model libraries that are not part of the sources. Such tests car
 ```
 ctest --output-on-failure --label-exclude requires_ihp_pdk
 ```
-This is what the CI scripts in [`ci`](ci) do when they build and test VACASK.
+The CI scripts in [`ci`](ci) also run the IHP tests when `PDK_ROOT` and `PDK` point to a converted sg13g2 PDK. [`ci/install-ihp-pdk.sh`](ci/install-ihp-pdk.sh) fetches a pinned PDK commit into a new directory and converts it. Run it after building OpenVAF-Reloaded, then set `PDK_ROOT` to that directory and `PDK` to `ihp-sg13g2`.
 
 ## Python bindings (EXPERIMENTAL)
 VACASK now has experimental python bindings using pybind11. These can be installed via pip as such:

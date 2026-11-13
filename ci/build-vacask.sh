@@ -82,7 +82,12 @@ cmake --build "$BUILD_DIR" -j"$NPROC"
 if [ "$RUN_TESTS" = true ]; then
   echo "==> Running tests"
   cd "$BUILD_DIR"
-  ctest --output-on-failure --timeout 60 --label-exclude requires_ihp_pdk
+  CTEST_ARGS=(--output-on-failure --timeout 60)
+  # The IHP tests need a converted sg13g2 PDK, see ci/install-ihp-pdk.sh
+  if [ ! -f "${PDK_ROOT:-}/${PDK:-}/libs.tech/vacask/models/sg13g2_vacask_common.lib" ]; then
+    CTEST_ARGS+=(--label-exclude requires_ihp_pdk)
+  fi
+  ctest "${CTEST_ARGS[@]}"
 fi
 
 echo "==> Build complete"

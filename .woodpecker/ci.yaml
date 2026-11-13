@@ -21,7 +21,10 @@ steps:
       # Runners report 24 CPUs, but each test has a 20 s timeout and the
       # runner is shared
       CTEST_PARALLEL_LEVEL: 4
+      PDK_ROOT: /tmp/ihp-pdk
+      PDK: ihp-sg13g2
     commands:
       - ci/install-deps.sh
       - ci/build-openvaf.sh "$CI_WORKSPACE/openvaf-cache"
+      - ci/install-ihp-pdk.sh --openvaf-dir "$CI_WORKSPACE/openvaf-cache" /tmp/ihp-pdk
       - ci/build-vacask.sh --openvaf-dir "$CI_WORKSPACE/openvaf-cache"
