@@ -1,0 +1,270 @@
+Uniformly distributed random reals with $rdist_uniform
+
+// $rdist_uniform(seed, start, end) returns a random real uniformly
+// distributed over the interval (start, end). If the seed is a variable it
+// is the generator state, every call advances it. Because the seed variables
+// are read before they are assigned, they are hidden state variables kept
+// from the last accepted point. With a constant seed the generator state is
+// hidden state seeded with the constant. OpenVAF detects/creates hidden
+// state only when the -s option is given (passed via the cmdline parameter
+// of the load directive). Every point of the op sweep therefore produces new
+// random numbers. The seed variables are initialized in analog initial.
+// $rdist_uniform(seed, start, end, type) with type "global" or "instance"
+// returns the mean (no Monte Carlo).
+//
+// The module outputs five random sequences as voltages of nodes a-e.
+//
+// a: $rdist_uniform over (-2.5, 7.25)
+// b: $rdist_uniform over (0, 1)
+// c: $rdist_uniform with start==end=4, the default generator returns 4, the
+//    IEEE 1364-2005 generator returns values from (0, 2^31-1)
+// d: $rdist_uniform over (-1, 1) with constant seed 12345
+// e: $rdist_uniform over (1.5, 2) with type "global", always returns 1.75
+//
+// The module is compiled twice, as ru with the default generator and as
+// ruieee with the IEEE 1364-2005 generator (--ieee1364 option). Both
+// include the same module body.
+//
+// The sweep has 100000 points. For both generators the values must be equal
+// to the values computed by a Python implementation of the generators
+// (within 1e-12 relative to the largest value, the compiled code may fuse
+// multiply-adds). The test checks that the values lie in the open interval
+// and that both interval ends are approached. Their mean, variance, and
+// distribution (chi-square and Kolmogorov-Smirnov test) are compared with the
+// uniform distribution from scipy. Consecutive values must be uncorrelated
+// and the distribution of the pairs of consecutive values must be uniform
+// (chi-square test).
+
+ground 0
+
+load "ru.va" cmdline=["-s"]
+load "ruieee.va" cmdline=["-s", "--ieee1364"]
+
+model vsrc vsource
+model ru ru
+model ruieee ruieee
+
+vin (in 0) vsrc dc=0
+x1 (a b c d e) ru
+x2 (ai bi ci di ei) ruieee
+
+control
+  abort always
+
+  sweep pt instance="vin" parameter="dc" from=0 to=99999 mode="lin" points=99999
+    analysis dc1 op
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "ru.vams" <<<FILE
+    output a, b, c, d, e;
+    electrical a, b, c, d, e;
+
+    // Seed variables
+    integer s1, s2, s3, s5;
+
+    analog initial begin
+        s1 = 1;
+        s2 = 2;
+        s3 = 3;
+        s5 = 5;
+    end
+
+    analog begin
+        V(a) <+ $rdist_uniform(s1, -2.5, 7.25);
+        V(b) <+ $rdist_uniform(s2, 0, 1);
+        V(c) <+ $rdist_uniform(s3, 4, 4);
+        V(d) <+ $rdist_uniform(12345, -1, 1);
+        V(e) <+ $rdist_uniform(s5, 1.5, 2, "global");
+    end
+>>>FILE
+
+embed "ru.va" <<<FILE
+`include "disciplines.vams"
+
+module ru(a, b, c, d, e);
+`include "ru.vams"
+endmodule
+>>>FILE
+
+embed "ruieee.va" <<<FILE
+`include "disciplines.vams"
+
+module ruieee(a, b, c, d, e);
+`include "ru.vams"
+endmodule
+>>>FILE
+
+embed "runme.py" <<<FILE
+from vacask.rawfile import rawread
+from vacask.runtest import *
+from scipy import stats
+import numpy as np
+import math
+import sys
+
+# Hidden state is only described by OSDI 0.5 modules
+skipUnlessOsdi(5, "ru.osdi", "hidden state")
+
+tests = []
+
+def check(name, status):
+    tests.append(status)
+    print(name, status)
+
+dc1 = rawread('dc1.raw').get()
+npts = 100000
+
+# Python implementation of the generators in OpenVAF's stdlib.c,
+# the generator state is kept as an unsigned 32-bit integer
+M32 = 0xffffffff
+
+def fmix32(h):
+    h ^= h >> 16
+    h = (h*0x85ebca6b) & M32
+    h ^= h >> 13
+    h = (h*0xc2b2ae35) & M32
+    h ^= h >> 16
+    return h
+
+def lcg(s):
+    return (69069*s+1) & M32
+
+# Default generator, uniform_alt()
+def uniform(s, a, b):
+    s = lcg(s)
+    u = (fmix32(s)+0.5)*2.0**-32
+    return s, a*(1.0-u)+b*u
+
+# IEEE 1364-2005 generator, uniform()
+def uniform_ieee(s, start, end):
+    if s==0:
+        s = 259341593
+    a, b = (0.0, 2147483647.0) if start>=end else (float(start), float(end))
+    s = lcg(s)
+    c = 1.0+(s >> 9)*2.0**-23
+    c = c+c*2.0**-23
+    return s, (b-a)*(c-1.0)+a
+
+def sequence(gen, seed, *args):
+    out = np.empty(npts)
+    for k in range(npts):
+        seed, out[k] = gen(seed, *args)
+    return out
+
+# Compare values with the scipy uniform distribution dist
+def checkdist(name, v, dist):
+    lo, hi = dist.support()
+    w = hi-lo
+    check(f"{name}: values in ({lo:g}, {hi:g})", ((v>lo) & (v<hi)).all())
+    # Probability that no value lies within w/1000 of an end is exp(-100)
+    check(f"{name}: both ends approached", v.min()-lo<w/1000 and hi-v.max()<w/1000)
+
+    # Moments within 4 standard errors
+    m, var = dist.stats(moments='mv')
+    sm = v.mean()
+    check(f"{name}: mean (m={sm:.6g}, expected {m:.6g})", abs(sm-m)<4*math.sqrt(var/npts))
+    # Variance around the exact mean, 4th central moment of uniform distribution is w**4/80
+    sv = ((v-m)**2).mean()
+    check(f"{name}: variance (v={sv:.6g}, expected {var:.6g})", abs(sv-var)<4*math.sqrt((w**4/80-var**2)/npts))
+
+    # Distribution of values in 100 equal bins, chi-square test at 0.1% significance
+    k = np.clip(((v-lo)/w*100).astype(np.int64), 0, 99)
+    h = np.bincount(k, minlength=100)
+    c2 = ((h-npts/100)**2/(npts/100)).sum()
+    check(f"{name}: distribution (chi2={c2:.2f}, dof=99)", c2<stats.chi2.ppf(0.999, 99))
+
+    # Kolmogorov-Smirnov test at 0.1% significance
+    p = stats.kstest(v, dist.cdf).pvalue
+    check(f"{name}: Kolmogorov-Smirnov (p={p:.4f})", p>0.001)
+
+    # Consecutive values are uncorrelated, rank correlation within 4 standard errors
+    r = stats.spearmanr(v[:-1], v[1:]).statistic
+    check(f"{name}: consecutive values uncorrelated (r={r:.4f})", abs(r)<4/math.sqrt(npts))
+
+    # Distribution of pairs of consecutive values in 10x10 bins, chi-square test at 0.1% significance
+    k = k//10
+    h = np.bincount(k[:-1]*10+k[1:], minlength=100)
+    e = h.sum()/100
+    c2 = ((h-e)**2/e).sum()
+    check(f"{name}: consecutive pairs uniform (chi2={c2:.2f})", c2<stats.chi2.ppf(0.999, 99))
+
+fname = '$rdist_uniform'
+U = lambda lo, hi: stats.uniform(loc=lo, scale=hi-lo)
+
+# (node, seed, arguments, scipy distribution or constant value) for each generator
+cases = {
+    'default': [
+        ('a', 1, (-2.5, 7.25), U(-2.5, 7.25)),
+        ('b', 2, (0, 1), U(0, 1)),
+        ('c', 3, (4, 4), 4.0),
+        ('d', 12345, (-1, 1), U(-1, 1)),
+    ],
+    'IEEE': [
+        ('a', 1, (-2.5, 7.25), U(-2.5, 7.25)),
+        ('b', 2, (0, 1), U(0, 1)),
+        ('c', 3, (4, 4), U(0, 2147483647)),
+        ('d', 12345, (-1, 1), U(-1, 1)),
+    ],
+}
+
+# (name, node suffix, generator)
+gens = [ ('default', '', uniform), ('IEEE', 'i', uniform_ieee) ]
+
+x = { n+sfx: dc1[n+sfx].real for n in 'abcde' for _, sfx, _ in gens }
+
+check("Number of points", len(x['a'])==npts)
+
+for g, sfx, gen in gens:
+    for n, seed, args, dist in cases[g]:
+        v = x[n+sfx]
+        name = f"{g} {n}"
+
+        # Values computed by the Python implementation of the generator, rounding
+        # errors are relative to the interval (cancellation in c-1.0, fused
+        # multiply-adds), not to the value
+        ref = sequence(gen, seed, *args)
+        bad = np.abs(v-ref)>1e-12*max(np.abs(ref).max(), 1)
+        check(f"{name}: matches generator ({np.count_nonzero(bad)} mismatches)", not bad.any())
+
+        if isinstance(dist, float):
+            check(f"{name}: always returns {dist:g}", (np.abs(v-dist)<=1e-12*abs(dist)).all())
+            continue
+
+        checkdist(name, v, dist)
+
+    # Typed call returns the mean
+    check(f"{g} e: type \"global\" returns mean 1.75", (x['e'+sfx]==1.75).all())
+
+if isTest():
+    sys.exit(not all(tests))
+else:
+    import matplotlib.pyplot as plt
+
+    plotted = { g: [ c for c in cases[g] if not isinstance(c[3], float) ] for g, *_ in gens }
+    ncols = max(len(p) for p in plotted.values())
+    fig, axes = plt.subplots(len(gens), ncols, figsize=(12, 7), squeeze=False)
+    fig.suptitle(f'{fname} histograms, {npts} samples')
+    for row, (g, sfx, _) in zip(axes, gens):
+        for ax, (n, _, args, dist) in zip(row, plotted[g]):
+            lo, hi = dist.support()
+            edges = np.linspace(lo, hi, 51)
+            h, _ = np.histogram(x[n+sfx], edges)
+            ax.stairs(h, edges, fill=True, alpha=0.5, label='simulated')
+            ax.axhline(npts/50, color='k', linestyle='--', label='expected')
+            ax.set_title(f"{g}, {fname}(s, {', '.join(map(str, args))})", fontsize=9)
+            ax.set_xlabel('value')
+            ax.set_ylabel('count')
+            ax.set_ylim(0, 1.2*h.max())
+            ax.legend(loc='lower right')
+            ax.grid(True)
+        # Unused axes describe the cases with a constant value
+        notes = [ f"{fname}(s, {', '.join(map(str, args))}) returns\nthe constant {dist:g} for all samples"
+                  for _, _, args, dist in cases[g] if isinstance(dist, float) ]
+        for ax in row[len(plotted[g]):]:
+            ax.axis('off')
+            ax.text(0.5, 0.5, "\n\n".join(notes), ha='center', va='center', transform=ax.transAxes)
+    fig.tight_layout()
+    plt.show()
+>>>FILE
