@@ -13,9 +13,14 @@ export PATH="$HOME/.cargo/bin:$PATH"
 NEED_RUST=false
 if ! command -v cargo &>/dev/null || ! command -v rustc &>/dev/null; then
   NEED_RUST=true
-elif [ "$(rustc --version | awk '{print $2}')" \< "1.85.0" ]; then
-  echo "==> Rust $(rustc --version | awk '{print $2}') is too old, upgrading..."
-  NEED_RUST=true
+else
+  # rustup shims without a default toolchain make rustc fail, which counts as too old
+  RUST_VERSION="$(rustc --version | awk '{print $2}')" || true
+  # A string compare puts 1.100 before 1.85
+  if ! printf '%s\n' 1.85.0 "$RUST_VERSION" | sort -V -C; then
+    echo "==> Rust $RUST_VERSION is too old, upgrading..."
+    NEED_RUST=true
+  fi
 fi
 
 if [ "$NEED_RUST" = true ]; then
