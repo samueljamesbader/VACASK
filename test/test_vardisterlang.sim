@@ -1,0 +1,310 @@
+Erlang distributed random reals with $rdist_erlang
+
+// $rdist_erlang(seed, k, mean) returns a random real with k-stage Erlang
+// distribution (gamma distribution with integer shape k) and the given mean.
+// If the seed is a variable it is the generator state, every call advances
+// it. Because the seed variables are read before they are assigned, they
+// are hidden state variables kept from the last accepted point. With a
+// constant seed the generator state is hidden state seeded with the
+// constant. OpenVAF detects/creates hidden state only when the -s option is
+// given (passed via the cmdline parameter of the load directive). Every
+// point of the op sweep therefore produces new random numbers. The seed
+// variables are initialized in analog initial.
+// $rdist_erlang(seed, k, mean, type) with type "global" or "instance"
+// returns the mean (no Monte Carlo).
+//
+// The module outputs five random sequences as voltages of nodes a-e.
+//
+// a: $rdist_erlang with k=1 and mean 10 (exponential distribution)
+// b: $rdist_erlang with k=3 and mean 20
+// c: $rdist_erlang with k=8 and mean 50
+// d: $rdist_erlang with k=2 and mean 1.5, constant seed 12345
+// e: $rdist_erlang with k=4, mean 2.5 and type "global", always returns 2.5
+//
+// The module is compiled twice, as rer with the default generator and as
+// rerieee with the IEEE 1364-2005 generator (--ieee1364 option). Both
+// include the same module body.
+//
+// The sweep has 100000 points. For both generators the values must be equal
+// to the values computed by a Python implementation of the generators
+// (within 1e-12 relative to the largest value, the compiled code may fuse
+// multiply-adds). The test checks that the values lie in the support of the
+// distribution and that both tails beyond the 1e-4 quantiles are reached.
+// The mean, variance, and distribution (chi-square and Kolmogorov-Smirnov
+// test) of the values are compared with the gamma distribution from scipy.
+// Consecutive values must be uncorrelated and the distribution of the pairs
+// of consecutive values must be uniform over the deciles (chi-square test).
+
+ground 0
+
+load "rer.va" cmdline=["-s"]
+load "rerieee.va" cmdline=["-s", "--ieee1364"]
+
+model vsrc vsource
+model rer rer
+model rerieee rerieee
+
+vin (in 0) vsrc dc=0
+x1 (a b c d e) rer
+x2 (ai bi ci di ei) rerieee
+
+control
+  abort always
+
+  sweep pt instance="vin" parameter="dc" from=0 to=99999 mode="lin" points=99999
+    analysis dc1 op
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "rer.vams" <<<FILE
+    output a, b, c, d, e;
+    electrical a, b, c, d, e;
+
+    // Seed variables
+    integer s1, s2, s3, s5;
+
+    analog initial begin
+        s1 = 1;
+        s2 = 2;
+        s3 = 3;
+        s5 = 5;
+    end
+
+    analog begin
+        V(a) <+ $rdist_erlang(s1, 1, 10);
+        V(b) <+ $rdist_erlang(s2, 3, 20);
+        V(c) <+ $rdist_erlang(s3, 8, 50);
+        V(d) <+ $rdist_erlang(12345, 2, 1.5);
+        V(e) <+ $rdist_erlang(s5, 4, 2.5, "global");
+    end
+>>>FILE
+
+embed "rer.va" <<<FILE
+`include "disciplines.vams"
+
+module rer(a, b, c, d, e);
+`include "rer.vams"
+endmodule
+>>>FILE
+
+embed "rerieee.va" <<<FILE
+`include "disciplines.vams"
+
+module rerieee(a, b, c, d, e);
+`include "rer.vams"
+endmodule
+>>>FILE
+
+embed "runme.py" <<<FILE
+from vacask.rawfile import rawread
+from vacask.runtest import *
+from scipy import stats
+import numpy as np
+import math
+import sys
+
+# Hidden state is only described by OSDI 0.5 modules
+skipUnlessOsdi(5, "rer.osdi", "hidden state")
+
+tests = []
+
+def check(name, status):
+    tests.append(status)
+    print(name, status)
+
+dc1 = rawread('dc1.raw').get()
+npts = 100000
+
+# Python implementation of the generators in OpenVAF's stdlib.c,
+# the generator state is kept as an unsigned 32-bit integer
+M32 = 0xffffffff
+
+def fmix32(h):
+    h ^= h >> 16
+    h = (h*0x85ebca6b) & M32
+    h ^= h >> 13
+    h = (h*0xc2b2ae35) & M32
+    h ^= h >> 16
+    return h
+
+def lcg(s):
+    return (69069*s+1) & M32
+
+# Default generator, uniform_alt()
+def uniform(s, a, b):
+    s = lcg(s)
+    u = (fmix32(s)+0.5)*2.0**-32
+    return s, a*(1.0-u)+b*u
+
+# IEEE 1364-2005 generator, uniform()
+def uniform_ieee(s, start, end):
+    if s==0:
+        s = 259341593
+    a, b = (0.0, 2147483647.0) if start>=end else (float(start), float(end))
+    s = lcg(s)
+    c = 1.0+(s >> 9)*2.0**-23
+    c = c+c*2.0**-23
+    return s, (b-a)*(c-1.0)+a
+
+# Polar method, normal_alt()
+def normal(s, mean, sd, uni):
+    ss = 1.0
+    while ss>=1.0 or ss==0.0:
+        s, v1 = uni(s, -1, 1)
+        s, v2 = uni(s, -1, 1)
+        ss = v1*v1+v2*v2
+    return s, v1*math.sqrt(-2.0*math.log(ss)/ss)*sd+mean
+
+# gamma_alt(), Marsaglia-Tsang
+def gamma(s, shape):
+    d = shape-1.0/3.0
+    c = 1.0/math.sqrt(9.0*d)
+    while True:
+        while True:
+            s, x = normal(s, 0, 1, uniform)
+            v = 1.0+c*x
+            if v>0.0:
+                break
+        v = v*v*v
+        s, u = uniform(s, 0, 1)
+        x2 = x*x
+        if u<1.0-0.0331*x2*x2:
+            return s, d*v
+        if math.log(u)<0.5*x2+d*(1.0-v+math.log(v)):
+            return s, d*v
+
+# erlang_alt()
+def erlang_real(s, k, mean):
+    if k<=3.0:
+        s, x = uniform(s, 0, 1)
+        i = 1
+        while i<k:
+            s, u = uniform(s, 0, 1)
+            x *= u
+            i += 1
+        g = -math.log(x)
+    else:
+        s, g = gamma(s, float(k))
+    return s, g*mean/k
+
+# erlangian()
+def erlang_real_ieee(s, k, mean):
+    x = 1.0
+    i = 1
+    while i<=k:
+        s, u = uniform_ieee(s, 0, 1)
+        x = x*u
+        i += 1
+    a = float(mean)
+    b = float(k)
+    return s, -a*math.log(x)/b
+
+def sequence(gen, seed, *args):
+    out = np.empty(npts)
+    for k in range(npts):
+        seed, out[k] = gen(seed, *args)
+    return out
+
+# Compare values with the scipy distribution dist
+def checkdist(name, v, dist):
+    lo, hi = dist.support()
+    check(f"{name}: values in [{lo:g}, {hi:g}]", ((v>=lo) & (v<=hi)).all())
+
+    # Probability that no value lies beyond a 1e-4 quantile is exp(-10)
+    ql, qh = dist.ppf(1e-4), dist.isf(1e-4)
+    check(f"{name}: both tails reached (min={v.min():.4g}, max={v.max():.4g})", v.min()<ql and v.max()>qh)
+
+    # Moments within 4 standard errors
+    m, var, kurt = dist.stats(moments='mvk')
+    if np.isfinite(var):
+        sm = v.mean()
+        check(f"{name}: mean (m={sm:.6g}, expected {m:.6g})", abs(sm-m)<4*math.sqrt(var/npts))
+        if np.isfinite(kurt):
+            # Variance around the exact mean, 4th central moment from excess kurtosis
+            mu4 = (kurt+3)*var**2
+            sv = ((v-m)**2).mean()
+            check(f"{name}: variance (v={sv:.6g}, expected {var:.6g})", abs(sv-var)<4*math.sqrt((mu4-var**2)/npts))
+
+    # Distribution of values in 100 bins with equal probability, chi-square test at 0.1% significance
+    k = np.clip((dist.cdf(v)*100).astype(np.int64), 0, 99)
+    h = np.bincount(k, minlength=100)
+    c2 = ((h-npts/100)**2/(npts/100)).sum()
+    check(f"{name}: distribution (chi2={c2:.2f}, dof=99)", c2<stats.chi2.ppf(0.999, 99))
+
+    # Kolmogorov-Smirnov test at 0.1% significance
+    p = stats.kstest(v, dist.cdf).pvalue
+    check(f"{name}: Kolmogorov-Smirnov (p={p:.4f})", p>0.001)
+
+    # Consecutive values are uncorrelated, rank correlation within 4 standard errors
+    r = stats.spearmanr(v[:-1], v[1:]).statistic
+    check(f"{name}: consecutive values uncorrelated (r={r:.4f})", abs(r)<4/math.sqrt(npts))
+
+    # Distribution of pairs of consecutive deciles, chi-square test at 0.1% significance
+    k = k//10
+    h = np.bincount(k[:-1]*10+k[1:], minlength=100)
+    e = h.sum()/100
+    c2 = ((h-e)**2/e).sum()
+    check(f"{name}: consecutive pairs uniform (chi2={c2:.2f})", c2<stats.chi2.ppf(0.999, 99))
+
+fname = '$rdist_erlang'
+
+# (node, seed, arguments, scipy distribution),
+# Erlang(k, mean) is gamma with shape k and scale mean/k
+cases = [
+    ('a', 1, (1, 10), stats.gamma(1, scale=10/1)),
+    ('b', 2, (3, 20), stats.gamma(3, scale=20/3)),
+    ('c', 3, (8, 50), stats.gamma(8, scale=50/8)),
+    ('d', 12345, (2, 1.5), stats.gamma(2, scale=1.5/2)),
+]
+
+# Typed call (node, value)
+typed = ('e', 2.5)
+
+# (name, node suffix, generator)
+gens = [ ('default', '', erlang_real), ('IEEE', 'i', erlang_real_ieee) ]
+
+x = { n+sfx: dc1[n+sfx].real for n in 'abcde' for _, sfx, _ in gens }
+
+check("Number of points", len(x['a'])==npts)
+
+for g, sfx, gen in gens:
+    for n, seed, args, dist in cases:
+        v = x[n+sfx]
+        name = f"{g} {n}"
+
+        # Values computed by the Python implementation of the generator, rounding
+        # errors are relative to the largest value (fused multiply-adds)
+        ref = sequence(gen, seed, *args)
+        bad = np.abs(v-ref)>1e-12*max(np.abs(ref).max(), 1)
+        check(f"{name}: matches generator ({np.count_nonzero(bad)} mismatches)", not bad.any())
+
+        checkdist(name, v, dist)
+
+    # Typed call returns the mean
+    n, value = typed
+    check(f"{g} {n}: type \"global\" returns {value:g}", (x[n+sfx]==value).all())
+
+if isTest():
+    sys.exit(not all(tests))
+else:
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(len(gens), len(cases), figsize=(12, 7), squeeze=False)
+    fig.suptitle(f'{fname} histograms, {npts} samples')
+    for row, (g, sfx, _) in zip(axes, gens):
+        for ax, (n, _, args, dist) in zip(row, cases):
+            edges = np.linspace(dist.ppf(0.0005), dist.isf(0.0005), 51)
+            h, _ = np.histogram(x[n+sfx], edges)
+            ax.stairs(h, edges, fill=True, alpha=0.5, label='simulated')
+            ax.stairs(npts*np.diff(dist.cdf(edges)), edges, color='k', label='expected')
+            ax.set_title(f"{g}, {fname}(s, {', '.join(map(str, args))})", fontsize=9)
+            ax.set_xlabel('value')
+            ax.set_ylabel('count')
+            # Room for the legend
+            ax.set_ylim(0, 1.4*h.max())
+            ax.legend(loc='upper right')
+            ax.grid(True)
+    fig.tight_layout()
+    plt.show()
+>>>FILE

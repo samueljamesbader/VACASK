@@ -1,0 +1,305 @@
+Student's t distributed random reals with $rdist_t
+
+// $rdist_t(seed, degree_of_freedom) returns a random real with Student's t
+// distribution. If the seed is a variable it is the generator state, every
+// call advances it. Because the seed variables are read before they are
+// assigned, they are hidden state variables kept from the last accepted
+// point. With a constant seed the generator state is hidden state seeded
+// with the constant. OpenVAF detects/creates hidden state only when the -s
+// option is given (passed via the cmdline parameter of the load directive).
+// Every point of the op sweep therefore produces new random numbers. The
+// seed variables are initialized in analog initial.
+// $rdist_t(seed, degree_of_freedom, type) with type "global" or "instance"
+// returns the mean, i.e. 0 (no Monte Carlo).
+//
+// The module outputs five random sequences as voltages of nodes a-e.
+//
+// a: $rdist_t with 1 degree of freedom (Cauchy distribution)
+// b: $rdist_t with 3 degrees of freedom
+// c: $rdist_t with 30 degrees of freedom
+// d: $rdist_t with 5 degrees of freedom, constant seed 12345
+// e: $rdist_t with 4 degrees of freedom and type "global", always returns 0
+//
+// The module is compiled twice, as rt with the default generator and as
+// rtieee with the IEEE 1364-2005 generator (--ieee1364 option). Both
+// include the same module body.
+//
+// The sweep has 100000 points. For both generators the values must be equal
+// to the values computed by a Python implementation of the generators
+// (within 1e-12 relative to the largest value, the compiled code may fuse
+// multiply-adds). The test checks that both tails beyond the 1e-4 quantiles
+// are reached. The mean (if the variance is finite), the variance (if the
+// kurtosis is finite), and the distribution (chi-square and
+// Kolmogorov-Smirnov test) of the values are compared with the t
+// distribution from scipy. Consecutive values must be uncorrelated and the
+// distribution of the pairs of consecutive values must be uniform over the
+// deciles (chi-square test).
+
+ground 0
+
+load "rt.va" cmdline=["-s"]
+load "rtieee.va" cmdline=["-s", "--ieee1364"]
+
+model vsrc vsource
+model rt rt
+model rtieee rtieee
+
+vin (in 0) vsrc dc=0
+x1 (a b c d e) rt
+x2 (ai bi ci di ei) rtieee
+
+control
+  abort always
+
+  sweep pt instance="vin" parameter="dc" from=0 to=99999 mode="lin" points=99999
+    analysis dc1 op
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "rt.vams" <<<FILE
+    output a, b, c, d, e;
+    electrical a, b, c, d, e;
+
+    // Seed variables
+    integer s1, s2, s3, s5;
+
+    analog initial begin
+        s1 = 1;
+        s2 = 2;
+        s3 = 3;
+        s5 = 5;
+    end
+
+    analog begin
+        V(a) <+ $rdist_t(s1, 1);
+        V(b) <+ $rdist_t(s2, 3);
+        V(c) <+ $rdist_t(s3, 30);
+        V(d) <+ $rdist_t(12345, 5);
+        V(e) <+ $rdist_t(s5, 4, "global");
+    end
+>>>FILE
+
+embed "rt.va" <<<FILE
+`include "disciplines.vams"
+
+module rt(a, b, c, d, e);
+`include "rt.vams"
+endmodule
+>>>FILE
+
+embed "rtieee.va" <<<FILE
+`include "disciplines.vams"
+
+module rtieee(a, b, c, d, e);
+`include "rt.vams"
+endmodule
+>>>FILE
+
+embed "runme.py" <<<FILE
+from vacask.rawfile import rawread
+from vacask.runtest import *
+from scipy import stats
+import numpy as np
+import math
+import sys
+
+# Hidden state is only described by OSDI 0.5 modules
+skipUnlessOsdi(5, "rt.osdi", "hidden state")
+
+tests = []
+
+def check(name, status):
+    tests.append(status)
+    print(name, status)
+
+dc1 = rawread('dc1.raw').get()
+npts = 100000
+
+# Python implementation of the generators in OpenVAF's stdlib.c,
+# the generator state is kept as an unsigned 32-bit integer
+M32 = 0xffffffff
+
+def fmix32(h):
+    h ^= h >> 16
+    h = (h*0x85ebca6b) & M32
+    h ^= h >> 13
+    h = (h*0xc2b2ae35) & M32
+    h ^= h >> 16
+    return h
+
+def lcg(s):
+    return (69069*s+1) & M32
+
+# Default generator, uniform_alt()
+def uniform(s, a, b):
+    s = lcg(s)
+    u = (fmix32(s)+0.5)*2.0**-32
+    return s, a*(1.0-u)+b*u
+
+# IEEE 1364-2005 generator, uniform()
+def uniform_ieee(s, start, end):
+    if s==0:
+        s = 259341593
+    a, b = (0.0, 2147483647.0) if start>=end else (float(start), float(end))
+    s = lcg(s)
+    c = 1.0+(s >> 9)*2.0**-23
+    c = c+c*2.0**-23
+    return s, (b-a)*(c-1.0)+a
+
+# exponential()
+def exponential(s, mean, uni):
+    s, n = uni(s, 0, 1)
+    if n!=0.0:
+        n = -math.log(n)*mean
+    return s, n
+
+# Polar method, normal()
+def normal(s, mean, sd, uni):
+    ss = 1.0
+    while ss>=1.0 or ss==0.0:
+        s, v1 = uni(s, -1, 1)
+        s, v2 = uni(s, -1, 1)
+        ss = v1*v1+v2*v2
+    return s, v1*math.sqrt(-2.0*math.log(ss)/ss)*sd+mean
+
+# chi_square()
+def chi_square_ieee(s, df):
+    if math.fmod(df, 2.0)!=0.0:
+        s, x = normal(s, 0, 1, uniform_ieee)
+        x = x*x
+    else:
+        x = 0.0
+    k = 2
+    while k<=df:
+        s, e = exponential(s, 1, uniform_ieee)
+        x = x+2*e
+        k += 2
+    return s, x
+
+# t_alt(), Bailey's polar method
+def t_real(s, df):
+    n = float(df)
+    while True:
+        s, U = uniform(s, -1, 1)
+        s, V = uniform(s, -1, 1)
+        W = U*U+V*V
+        if W<1.0:
+            break
+    return s, U*math.sqrt(n*math.expm1(-2.0*math.log(W)/n)/W)
+
+# t()
+def t_real_ieee(s, df):
+    s, chi2 = chi_square_ieee(s, df)
+    root = math.sqrt(chi2/df)
+    s, z = normal(s, 0, 1, uniform_ieee)
+    return s, z/root
+
+def sequence(gen, seed, *args):
+    out = np.empty(npts)
+    for k in range(npts):
+        seed, out[k] = gen(seed, *args)
+    return out
+
+# Compare values with the scipy distribution dist
+def checkdist(name, v, dist):
+    lo, hi = dist.support()
+    check(f"{name}: values in [{lo:g}, {hi:g}]", ((v>=lo) & (v<=hi)).all())
+
+    # Probability that no value lies beyond a 1e-4 quantile is exp(-10)
+    ql, qh = dist.ppf(1e-4), dist.isf(1e-4)
+    check(f"{name}: both tails reached (min={v.min():.4g}, max={v.max():.4g})", v.min()<ql and v.max()>qh)
+
+    # Moments within 4 standard errors
+    m, var, kurt = dist.stats(moments='mvk')
+    if np.isfinite(var):
+        sm = v.mean()
+        check(f"{name}: mean (m={sm:.6g}, expected {m:.6g})", abs(sm-m)<4*math.sqrt(var/npts))
+        if np.isfinite(kurt):
+            # Variance around the exact mean, 4th central moment from excess kurtosis
+            mu4 = (kurt+3)*var**2
+            sv = ((v-m)**2).mean()
+            check(f"{name}: variance (v={sv:.6g}, expected {var:.6g})", abs(sv-var)<4*math.sqrt((mu4-var**2)/npts))
+
+    # Distribution of values in 100 bins with equal probability, chi-square test at 0.1% significance
+    k = np.clip((dist.cdf(v)*100).astype(np.int64), 0, 99)
+    h = np.bincount(k, minlength=100)
+    c2 = ((h-npts/100)**2/(npts/100)).sum()
+    check(f"{name}: distribution (chi2={c2:.2f}, dof=99)", c2<stats.chi2.ppf(0.999, 99))
+
+    # Kolmogorov-Smirnov test at 0.1% significance
+    p = stats.kstest(v, dist.cdf).pvalue
+    check(f"{name}: Kolmogorov-Smirnov (p={p:.4f})", p>0.001)
+
+    # Consecutive values are uncorrelated, rank correlation within 4 standard errors
+    r = stats.spearmanr(v[:-1], v[1:]).statistic
+    check(f"{name}: consecutive values uncorrelated (r={r:.4f})", abs(r)<4/math.sqrt(npts))
+
+    # Distribution of pairs of consecutive deciles, chi-square test at 0.1% significance
+    k = k//10
+    h = np.bincount(k[:-1]*10+k[1:], minlength=100)
+    e = h.sum()/100
+    c2 = ((h-e)**2/e).sum()
+    check(f"{name}: consecutive pairs uniform (chi2={c2:.2f})", c2<stats.chi2.ppf(0.999, 99))
+
+fname = '$rdist_t'
+
+# (node, seed, arguments, scipy distribution)
+cases = [
+    ('a', 1, (1,), stats.t(1)),
+    ('b', 2, (3,), stats.t(3)),
+    ('c', 3, (30,), stats.t(30)),
+    ('d', 12345, (5,), stats.t(5)),
+]
+
+# Typed call (node, value)
+typed = ('e', 0.0)
+
+# (name, node suffix, generator)
+gens = [ ('default', '', t_real), ('IEEE', 'i', t_real_ieee) ]
+
+x = { n+sfx: dc1[n+sfx].real for n in 'abcde' for _, sfx, _ in gens }
+
+check("Number of points", len(x['a'])==npts)
+
+for g, sfx, gen in gens:
+    for n, seed, args, dist in cases:
+        v = x[n+sfx]
+        name = f"{g} {n}"
+
+        # Values computed by the Python implementation of the generator, rounding
+        # errors are relative to the largest value (fused multiply-adds)
+        ref = sequence(gen, seed, *args)
+        bad = np.abs(v-ref)>1e-12*max(np.abs(ref).max(), 1)
+        check(f"{name}: matches generator ({np.count_nonzero(bad)} mismatches)", not bad.any())
+
+        checkdist(name, v, dist)
+
+    # Typed call returns the mean
+    n, value = typed
+    check(f"{g} {n}: type \"global\" returns {value:g}", (x[n+sfx]==value).all())
+
+if isTest():
+    sys.exit(not all(tests))
+else:
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(len(gens), len(cases), figsize=(12, 7), squeeze=False)
+    fig.suptitle(f'{fname} histograms, {npts} samples')
+    for row, (g, sfx, _) in zip(axes, gens):
+        for ax, (n, _, args, dist) in zip(row, cases):
+            # Heavy tails, plot at most [-6, 6]
+            edges = np.linspace(max(dist.ppf(0.0005), -6), min(dist.isf(0.0005), 6), 51)
+            h, _ = np.histogram(x[n+sfx], edges)
+            ax.stairs(h, edges, fill=True, alpha=0.5, label='simulated')
+            ax.stairs(npts*np.diff(dist.cdf(edges)), edges, color='k', label='expected')
+            ax.set_title(f"{g}, {fname}(s, {', '.join(map(str, args))})", fontsize=9)
+            ax.set_xlabel('value')
+            ax.set_ylabel('count')
+            # Room for the legend
+            ax.set_ylim(0, 1.4*h.max())
+            ax.legend(loc='upper right')
+            ax.grid(True)
+    fig.tight_layout()
+    plt.show()
+>>>FILE
