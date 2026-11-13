@@ -106,6 +106,7 @@
             // "args": [ "-df", "-dp", "${workspaceFolder}/test/test_vadistt.sim" ],
             // "args": [ "-df", "-dp", "${workspaceFolder}/test/test_vadisterlang.sim" ],
             // "args": [ "-df", "-dp", "${workspaceFolder}/test/test_vardistunif.sim" ],
+            // "args": [ "-df", "-dp", "${workspaceFolder}/test/test_vardistnormal.sim" ],
             // "args": [ "-df", "-dp", "${workspaceFolder}/test/test_vaglobevt.sim" ],
             // "args": [ "-df", "-dp", "${workspaceFolder}/test/test_vasweepfin.sim" ],
             // "args": [ "-df", "-dp", "${workspaceFolder}/test/test_vadisc.sim" ],

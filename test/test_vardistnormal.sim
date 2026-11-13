@@ -1,0 +1,275 @@
+Normally distributed random reals with $rdist_normal
+
+// $rdist_normal(seed, mean, standard_deviation) returns a normally
+// distributed random real. If the seed is a variable it is the generator
+// state, every call advances it. Because the seed variables are read before
+// they are assigned, they are hidden state variables kept from the last
+// accepted point. With a constant seed the generator state is hidden state
+// seeded with the constant. OpenVAF detects/creates hidden state only when
+// the -s option is given (passed via the cmdline parameter of the load
+// directive). Every point of the op sweep therefore produces new random
+// numbers. The seed variables are initialized in analog initial.
+// $rdist_normal(seed, mean, standard_deviation, type) with type "global" or
+// "instance" returns the mean (no Monte Carlo).
+//
+// The module outputs five random sequences as voltages of nodes a-e.
+//
+// a: $rdist_normal with mean 10 and standard deviation 3
+// b: $rdist_normal with mean -1.5 and standard deviation 0.25
+// c: $rdist_normal with standard deviation 0, always returns the mean 4
+// d: $rdist_normal with mean 0 and standard deviation 1, constant seed 12345
+// e: $rdist_normal with mean 2.5 and type "global", always returns 2.5
+//
+// The module is compiled twice, as rn with the default generator and as
+// rnieee with the IEEE 1364-2005 generator (--ieee1364 option). Both
+// include the same module body.
+//
+// The sweep has 100000 points. For both generators the values must be equal
+// to the values computed by a Python implementation of the generators
+// (within 1e-12 relative to the largest value, the compiled code may fuse
+// multiply-adds). The test checks that both tails beyond 3.5 standard
+// deviations are reached. The mean, variance, and distribution (chi-square
+// and Kolmogorov-Smirnov test) of the values are compared with the normal
+// distribution from scipy. Consecutive values must be uncorrelated and the
+// distribution of the pairs of consecutive values must be uniform over the
+// deciles (chi-square test).
+
+ground 0
+
+load "rn.va" cmdline=["-s"]
+load "rnieee.va" cmdline=["-s", "--ieee1364"]
+
+model vsrc vsource
+model rn rn
+model rnieee rnieee
+
+vin (in 0) vsrc dc=0
+x1 (a b c d e) rn
+x2 (ai bi ci di ei) rnieee
+
+control
+  abort always
+
+  sweep pt instance="vin" parameter="dc" from=0 to=99999 mode="lin" points=99999
+    analysis dc1 op
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "rn.vams" <<<FILE
+    output a, b, c, d, e;
+    electrical a, b, c, d, e;
+
+    // Seed variables
+    integer s1, s2, s3, s5;
+
+    analog initial begin
+        s1 = 1;
+        s2 = 2;
+        s3 = 3;
+        s5 = 5;
+    end
+
+    analog begin
+        V(a) <+ $rdist_normal(s1, 10, 3);
+        V(b) <+ $rdist_normal(s2, -1.5, 0.25);
+        V(c) <+ $rdist_normal(s3, 4, 0);
+        V(d) <+ $rdist_normal(12345, 0, 1);
+        V(e) <+ $rdist_normal(s5, 2.5, 1, "global");
+    end
+>>>FILE
+
+embed "rn.va" <<<FILE
+`include "disciplines.vams"
+
+module rn(a, b, c, d, e);
+`include "rn.vams"
+endmodule
+>>>FILE
+
+embed "rnieee.va" <<<FILE
+`include "disciplines.vams"
+
+module rnieee(a, b, c, d, e);
+`include "rn.vams"
+endmodule
+>>>FILE
+
+embed "runme.py" <<<FILE
+from vacask.rawfile import rawread
+from vacask.runtest import *
+from scipy import stats
+import numpy as np
+import math
+import sys
+
+# Hidden state is only described by OSDI 0.5 modules
+skipUnlessOsdi(5, "rn.osdi", "hidden state")
+
+tests = []
+
+def check(name, status):
+    tests.append(status)
+    print(name, status)
+
+dc1 = rawread('dc1.raw').get()
+npts = 100000
+
+# Python implementation of the generators in OpenVAF's stdlib.c,
+# the generator state is kept as an unsigned 32-bit integer
+M32 = 0xffffffff
+
+def fmix32(h):
+    h ^= h >> 16
+    h = (h*0x85ebca6b) & M32
+    h ^= h >> 13
+    h = (h*0xc2b2ae35) & M32
+    h ^= h >> 16
+    return h
+
+def lcg(s):
+    return (69069*s+1) & M32
+
+# Default generator, uniform_alt()
+def uniform(s, a, b):
+    s = lcg(s)
+    u = (fmix32(s)+0.5)*2.0**-32
+    return s, a*(1.0-u)+b*u
+
+# IEEE 1364-2005 generator, uniform()
+def uniform_ieee(s, start, end):
+    if s==0:
+        s = 259341593
+    a, b = (0.0, 2147483647.0) if start>=end else (float(start), float(end))
+    s = lcg(s)
+    c = 1.0+(s >> 9)*2.0**-23
+    c = c+c*2.0**-23
+    return s, (b-a)*(c-1.0)+a
+
+# Polar method, normal()/normal_alt()
+def polar(s, mean, sd, uni):
+    ss = 1.0
+    while ss>=1.0 or ss==0.0:
+        s, v1 = uni(s, -1, 1)
+        s, v2 = uni(s, -1, 1)
+        ss = v1*v1+v2*v2
+    return s, v1*math.sqrt(-2.0*math.log(ss)/ss)*sd+mean
+
+def normal(s, mean, sd):
+    return polar(s, mean, sd, uniform)
+
+def normal_ieee(s, mean, sd):
+    return polar(s, mean, sd, uniform_ieee)
+
+def sequence(gen, seed, *args):
+    out = np.empty(npts)
+    for k in range(npts):
+        seed, out[k] = gen(seed, *args)
+    return out
+
+# Compare values with the scipy normal distribution dist
+def checkdist(name, v, dist):
+    m, var = dist.stats(moments='mv')
+    sd = math.sqrt(var)
+
+    # Probability that no value lies beyond 3.5 standard deviations on one side is exp(-23)
+    z = (v-m)/sd
+    check(f"{name}: both tails reached (z from {z.min():.2f} to {z.max():.2f})", z.min()<-3.5 and z.max()>3.5)
+
+    # Moments within 4 standard errors, 4th central moment of normal distribution is 3*var**2
+    sm = v.mean()
+    check(f"{name}: mean (m={sm:.6g}, expected {m:.6g})", abs(sm-m)<4*sd/math.sqrt(npts))
+    # Variance around the exact mean
+    sv = ((v-m)**2).mean()
+    check(f"{name}: variance (v={sv:.6g}, expected {var:.6g})", abs(sv-var)<4*var*math.sqrt(2/npts))
+
+    # Distribution of values in 100 bins with equal probability, chi-square test at 0.1% significance
+    k = np.clip((dist.cdf(v)*100).astype(np.int64), 0, 99)
+    h = np.bincount(k, minlength=100)
+    c2 = ((h-npts/100)**2/(npts/100)).sum()
+    check(f"{name}: distribution (chi2={c2:.2f}, dof=99)", c2<stats.chi2.ppf(0.999, 99))
+
+    # Kolmogorov-Smirnov test at 0.1% significance
+    p = stats.kstest(v, dist.cdf).pvalue
+    check(f"{name}: Kolmogorov-Smirnov (p={p:.4f})", p>0.001)
+
+    # Consecutive values are uncorrelated, rank correlation within 4 standard errors
+    r = stats.spearmanr(v[:-1], v[1:]).statistic
+    check(f"{name}: consecutive values uncorrelated (r={r:.4f})", abs(r)<4/math.sqrt(npts))
+
+    # Distribution of pairs of consecutive deciles, chi-square test at 0.1% significance
+    k = k//10
+    h = np.bincount(k[:-1]*10+k[1:], minlength=100)
+    e = h.sum()/100
+    c2 = ((h-e)**2/e).sum()
+    check(f"{name}: consecutive pairs uniform (chi2={c2:.2f})", c2<stats.chi2.ppf(0.999, 99))
+
+fname = '$rdist_normal'
+
+# (node, seed, arguments, scipy distribution or constant value)
+cases = [
+    ('a', 1, (10, 3), stats.norm(10, 3)),
+    ('b', 2, (-1.5, 0.25), stats.norm(-1.5, 0.25)),
+    ('c', 3, (4, 0), 4.0),
+    ('d', 12345, (0, 1), stats.norm(0, 1)),
+]
+
+# (name, node suffix, generator)
+gens = [ ('default', '', normal), ('IEEE', 'i', normal_ieee) ]
+
+x = { n+sfx: dc1[n+sfx].real for n in 'abcde' for _, sfx, _ in gens }
+
+check("Number of points", len(x['a'])==npts)
+
+for g, sfx, gen in gens:
+    for n, seed, args, dist in cases:
+        v = x[n+sfx]
+        name = f"{g} {n}"
+
+        # Values computed by the Python implementation of the generator, rounding
+        # errors are relative to the largest value (fused multiply-adds)
+        ref = sequence(gen, seed, *args)
+        bad = np.abs(v-ref)>1e-12*max(np.abs(ref).max(), 1)
+        check(f"{name}: matches generator ({np.count_nonzero(bad)} mismatches)", not bad.any())
+
+        if isinstance(dist, float):
+            check(f"{name}: always returns {dist:g}", (v==dist).all())
+            continue
+
+        checkdist(name, v, dist)
+
+    # Typed call returns the mean
+    check(f"{g} e: type \"global\" returns mean 2.5", (x['e'+sfx]==2.5).all())
+
+if isTest():
+    sys.exit(not all(tests))
+else:
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(len(gens), len(cases), figsize=(12, 7), squeeze=False)
+    fig.suptitle(f'{fname} histograms, {npts} samples')
+    for row, (g, sfx, _) in zip(axes, gens):
+        for ax, (n, _, args, dist) in zip(row, cases):
+            if isinstance(dist, float):
+                # Constant value, describe it instead of plotting
+                ax.axis('off')
+                ax.text(
+                    0.5, 0.5, f"{g}, {fname}(s, {', '.join(map(str, args))})\nreturns the constant {dist:g}\nfor all samples",
+                    ha='center', va='center', transform=ax.transAxes, fontsize=9
+                )
+                continue
+            m, sd = dist.mean(), dist.std()
+            edges = np.linspace(m-4*sd, m+4*sd, 51)
+            h, _ = np.histogram(x[n+sfx], edges)
+            ax.stairs(h, edges, fill=True, alpha=0.5, label='simulated')
+            ax.stairs(npts*np.diff(dist.cdf(edges)), edges, color='k', label='expected')
+            ax.set_title(f"{g}, {fname}(s, {', '.join(map(str, args))})", fontsize=9)
+            ax.set_xlabel('value')
+            ax.set_ylabel('count')
+            # Room for the legend above the peak
+            ax.set_ylim(0, 1.4*h.max())
+            ax.legend(loc='upper right')
+            ax.grid(True)
+    fig.tight_layout()
+    plt.show()
+>>>FILE

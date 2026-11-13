@@ -242,12 +242,19 @@ if isTest():
 else:
     import matplotlib.pyplot as plt
 
-    plotted = { g: [ c for c in cases[g] if not isinstance(c[3], float) ] for g, *_ in gens }
-    ncols = max(len(p) for p in plotted.values())
+    ncols = max(len(c) for c in cases.values())
     fig, axes = plt.subplots(len(gens), ncols, figsize=(12, 7), squeeze=False)
     fig.suptitle(f'{fname} histograms, {npts} samples')
     for row, (g, sfx, _) in zip(axes, gens):
-        for ax, (n, _, args, dist) in zip(row, plotted[g]):
+        for ax, (n, _, args, dist) in zip(row, cases[g]):
+            if isinstance(dist, float):
+                # Constant value, describe it instead of plotting
+                ax.axis('off')
+                ax.text(
+                    0.5, 0.5, f"{g}, {fname}(s, {', '.join(map(str, args))})\nreturns the constant {dist:g}\nfor all samples",
+                    ha='center', va='center', transform=ax.transAxes, fontsize=9
+                )
+                continue
             lo, hi = dist.support()
             edges = np.linspace(lo, hi, 51)
             h, _ = np.histogram(x[n+sfx], edges)
@@ -259,12 +266,6 @@ else:
             ax.set_ylim(0, 1.2*h.max())
             ax.legend(loc='lower right')
             ax.grid(True)
-        # Unused axes describe the cases with a constant value
-        notes = [ f"{fname}(s, {', '.join(map(str, args))}) returns\nthe constant {dist:g} for all samples"
-                  for _, _, args, dist in cases[g] if isinstance(dist, float) ]
-        for ax in row[len(plotted[g]):]:
-            ax.axis('off')
-            ax.text(0.5, 0.5, "\n\n".join(notes), ha='center', va='center', transform=ax.transAxes)
     fig.tight_layout()
     plt.show()
 >>>FILE
