@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 
 // SPICE flavour: ngspice
-// Version      : ngspice-47-159-g6476dc598
+// Version      : ngspice-47-160-g2798f871f
 // Origin       : https://sourceforge.net/u/arpadbuermen/ngspice/ci/vadng-pre-48/tree/
-// Date         : 2026-10-07 10:11:54 UTC
+// Date         : 2026-11-13 15:06:35 UTC
 // Module name  : sp_bsim3v3
 // Model variant: default
 // 
@@ -1240,6 +1240,7 @@ module sp_bsim3v3(d, g, s, b);
   real dQsub0_dVg = 0;
   real dQsub0_dVd = 0;
   real dQsub0_dVb = 0;
+  integer load_error = 0;
 
   // Device noise locals
   real noise_vds = 0;
@@ -1330,6 +1331,354 @@ module sp_bsim3v3(d, g, s, b);
       endcase
 
       ACM_SourceDrainResistances = 0;
+    end
+  endfunction
+
+  analog function integer ACM_saturationCurrents;
+    input ACM, CALCACM, GEO, HDIF, WMLT, w, XW, jctTempSatCurDensity, jctSidewallTempSatCurDensity, drainAreaGiven, drainArea_in, drainPerimeterGiven, drainPerimeter_in, sourceAreaGiven, sourceArea_in, sourcePerimeterGiven, sourcePerimeter_in;
+    inout DrainSatCurrent, SourceSatCurrent;
+    integer ACM;
+    integer CALCACM;
+    integer GEO;
+    real HDIF;
+    real WMLT;
+    real w;
+    real XW;
+    real jctTempSatCurDensity;
+    real jctSidewallTempSatCurDensity;
+    integer drainAreaGiven;
+    real drainArea_in;
+    integer drainPerimeterGiven;
+    real drainPerimeter_in;
+    integer sourceAreaGiven;
+    real sourceArea_in;
+    integer sourcePerimeterGiven;
+    real sourcePerimeter_in;
+    real DrainSatCurrent;
+    real SourceSatCurrent;
+    real drainArea;
+    real drainPerimeter;
+    real sourceArea;
+    real sourcePerimeter;
+    begin
+      drainArea = drainArea_in;
+      drainPerimeter = drainPerimeter_in;
+      sourceArea = sourceArea_in;
+      sourcePerimeter = sourcePerimeter_in;
+      case (ACM)
+        1, 
+        11: begin
+          drainArea = (w*WMLT+XW)*WMLT;
+          drainPerimeter = w*WMLT+XW;
+          DrainSatCurrent = drainArea*jctTempSatCurDensity+drainPerimeter*jctSidewallTempSatCurDensity;
+          if (DrainSatCurrent<=0.0) begin
+            DrainSatCurrent = 1.0e-14;
+          end
+          sourceArea = (w*WMLT+XW)*WMLT;
+          sourcePerimeter = w*WMLT+XW;
+          SourceSatCurrent = sourceArea*jctTempSatCurDensity+sourcePerimeter*jctSidewallTempSatCurDensity;
+          if (SourceSatCurrent<=0.0) begin
+            SourceSatCurrent = 1.0e-14;
+          end
+        end
+        2, 
+        12: begin
+          if (ACM==2||ACM==12&&CALCACM==1) begin
+            if (!drainAreaGiven) begin
+              drainArea = 2.0*(HDIF*WMLT)*(w*WMLT+XW);
+            end else begin
+              drainArea = drainArea*WMLT*WMLT;
+            end
+            if (!drainPerimeterGiven) begin
+              drainPerimeter = 4.0*(HDIF*WMLT)+2.0*(w*WMLT+XW);
+            end else begin
+              drainPerimeter = drainPerimeter*WMLT;
+            end
+          end
+          DrainSatCurrent = drainArea*jctTempSatCurDensity+drainPerimeter*jctSidewallTempSatCurDensity;
+          if (DrainSatCurrent<=0.0) begin
+            DrainSatCurrent = 1.0e-14;
+          end
+          if (ACM==2||ACM==12&&CALCACM==1) begin
+            if (!sourceAreaGiven) begin
+              sourceArea = 2.0*(HDIF*WMLT)*(w*WMLT+XW);
+            end else begin
+              sourceArea = sourceArea*WMLT*WMLT;
+            end
+            if (!sourcePerimeterGiven) begin
+              sourcePerimeter = 4.0*(HDIF*WMLT)+2.0*(w*WMLT+XW);
+            end else begin
+              sourcePerimeter = sourcePerimeter*WMLT;
+            end
+          end
+          SourceSatCurrent = sourceArea*jctTempSatCurDensity+sourcePerimeter*jctSidewallTempSatCurDensity;
+          if (SourceSatCurrent<=0.0) begin
+            SourceSatCurrent = 1.0e-14;
+          end
+        end
+        3, 
+        13: begin
+          if (!drainAreaGiven) begin
+            if (GEO==0||GEO==2) begin
+              drainArea = 2.0*(HDIF*WMLT)*(w*WMLT+XW);
+            end else begin
+              drainArea = HDIF*WMLT*(w*WMLT+XW);
+            end
+          end else begin
+            drainArea = drainArea*WMLT*WMLT;
+          end
+          if (!drainPerimeterGiven) begin
+            if (GEO==0||GEO==2) begin
+              drainPerimeter = 4.0*(HDIF*WMLT)+(w*WMLT+XW);
+            end else begin
+              drainPerimeter = 2.0*(HDIF*WMLT);
+            end
+          end else begin
+            drainPerimeter = drainPerimeter*WMLT;
+          end
+          DrainSatCurrent = drainArea*jctTempSatCurDensity+drainPerimeter*jctSidewallTempSatCurDensity;
+          if (DrainSatCurrent<=0.0) begin
+            DrainSatCurrent = 1.0e-14;
+          end
+          if (!sourceAreaGiven) begin
+            if (GEO==0||GEO==1) begin
+              sourceArea = 2.0*(HDIF*WMLT)*(w*WMLT+XW);
+            end else begin
+              sourceArea = HDIF*WMLT*(w*WMLT+XW);
+            end
+          end else begin
+            sourceArea = sourceArea*WMLT*WMLT;
+          end
+          if (!sourcePerimeterGiven) begin
+            if (GEO==0||GEO==1) begin
+              sourcePerimeter = 4.0*(HDIF*WMLT)+(w*WMLT+XW);
+            end else begin
+              sourcePerimeter = 2.0*(HDIF*WMLT);
+            end
+          end else begin
+            sourcePerimeter = sourcePerimeter*WMLT;
+          end
+          SourceSatCurrent = sourceArea*jctTempSatCurDensity+sourcePerimeter*jctSidewallTempSatCurDensity;
+          if (SourceSatCurrent<=0.0) begin
+            SourceSatCurrent = 1.0e-14;
+          end
+        end
+      endcase
+
+      ACM_saturationCurrents = 0;
+    end
+  endfunction
+
+  analog function integer ACM_junctionCapacitances;
+    input ACM, CALCACM, GEO, HDIF, WMLT, w, XW, drainAreaGiven, drainArea_in, drainPerimeterGiven, drainPerimeter_in, sourceAreaGiven, sourceArea_in, sourcePerimeterGiven, sourcePerimeter_in, CJ, CJSW, CJGATE;
+    inout areaDrainBulkCapacitance, periDrainBulkCapacitance, gateDrainBulkCapacitance, areaSourceBulkCapacitance, periSourceBulkCapacitance, gateSourceBulkCapacitance;
+    integer ACM;
+    integer CALCACM;
+    integer GEO;
+    real HDIF;
+    real WMLT;
+    real w;
+    real XW;
+    integer drainAreaGiven;
+    real drainArea_in;
+    integer drainPerimeterGiven;
+    real drainPerimeter_in;
+    integer sourceAreaGiven;
+    real sourceArea_in;
+    integer sourcePerimeterGiven;
+    real sourcePerimeter_in;
+    real CJ;
+    real CJSW;
+    real CJGATE;
+    real areaDrainBulkCapacitance;
+    real periDrainBulkCapacitance;
+    real gateDrainBulkCapacitance;
+    real areaSourceBulkCapacitance;
+    real periSourceBulkCapacitance;
+    real gateSourceBulkCapacitance;
+    real drainArea;
+    real drainPerimeter;
+    real sourceArea;
+    real sourcePerimeter;
+    begin
+      drainArea = drainArea_in;
+      drainPerimeter = drainPerimeter_in;
+      sourceArea = sourceArea_in;
+      sourcePerimeter = sourcePerimeter_in;
+      case (ACM)
+        1: begin
+          drainArea = (w*WMLT+XW)*WMLT;
+          drainPerimeter = w*WMLT+XW;
+          areaDrainBulkCapacitance = drainArea*CJ;
+          periDrainBulkCapacitance = drainPerimeter*CJSW;
+          gateDrainBulkCapacitance = 0.0;
+          sourceArea = (w*WMLT+XW)*WMLT;
+          sourcePerimeter = w*WMLT+XW;
+          areaSourceBulkCapacitance = sourceArea*CJ;
+          periSourceBulkCapacitance = sourcePerimeter*CJSW;
+          gateSourceBulkCapacitance = 0.0;
+        end
+        2: begin
+          if (!drainAreaGiven) begin
+            drainArea = 2.0*(HDIF*WMLT)*(w*WMLT+XW);
+          end else begin
+            drainArea = drainArea*WMLT*WMLT;
+          end
+          if (!drainPerimeterGiven) begin
+            drainPerimeter = 4.0*(HDIF*WMLT)+2.0*(w*WMLT+XW);
+          end else begin
+            drainPerimeter = drainPerimeter*WMLT;
+          end
+          areaDrainBulkCapacitance = drainArea*CJ;
+          if (drainPerimeter>w*WMLT+XW) begin
+            periDrainBulkCapacitance = (drainPerimeter-(w*WMLT+XW))*CJSW;
+            gateDrainBulkCapacitance = (w*WMLT+XW)*CJGATE;
+          end else begin
+            periDrainBulkCapacitance = drainPerimeter*CJGATE;
+            gateDrainBulkCapacitance = 0.0;
+          end
+          if (!sourceAreaGiven) begin
+            sourceArea = 2.0*(HDIF*WMLT)*(w*WMLT+XW);
+          end else begin
+            sourceArea = sourceArea*WMLT*WMLT;
+          end
+          if (!sourcePerimeterGiven) begin
+            sourcePerimeter = 4.0*(HDIF*WMLT)+2.0*(w*WMLT+XW);
+          end else begin
+            sourcePerimeter = sourcePerimeter*WMLT;
+          end
+          areaSourceBulkCapacitance = sourceArea*CJ;
+          if (sourcePerimeter>w*WMLT+XW) begin
+            periSourceBulkCapacitance = (sourcePerimeter-(w*WMLT+XW))*CJSW;
+            gateSourceBulkCapacitance = (w*WMLT+XW)*CJGATE;
+          end else begin
+            periSourceBulkCapacitance = sourcePerimeter*CJGATE;
+            gateSourceBulkCapacitance = 0.0;
+          end
+        end
+        3: begin
+          if (!drainAreaGiven) begin
+            if (GEO==0||GEO==2) begin
+              drainArea = 2.0*(HDIF*WMLT)*(w*WMLT+XW);
+            end else begin
+              drainArea = HDIF*WMLT*(w*WMLT+XW);
+            end
+          end else begin
+            drainArea = drainArea*WMLT*WMLT;
+          end
+          if (!drainPerimeterGiven) begin
+            if (GEO==0||GEO==2) begin
+              drainPerimeter = 4.0*(HDIF*WMLT)+(w*WMLT+XW);
+            end else begin
+              drainPerimeter = 2.0*(HDIF*WMLT);
+            end
+          end else begin
+            drainPerimeter = drainPerimeter*WMLT;
+          end
+          areaDrainBulkCapacitance = drainArea*CJ;
+          periDrainBulkCapacitance = drainPerimeter*CJSW;
+          gateDrainBulkCapacitance = (w*WMLT+XW)*CJGATE;
+          if (!sourceAreaGiven) begin
+            if (GEO==0||GEO==1) begin
+              sourceArea = 2.0*(HDIF*WMLT)*(w*WMLT+XW);
+            end else begin
+              sourceArea = HDIF*WMLT*(w*WMLT+XW);
+            end
+          end else begin
+            sourceArea = sourceArea*WMLT*WMLT;
+          end
+          if (!sourcePerimeterGiven) begin
+            if (GEO==0||GEO==1) begin
+              sourcePerimeter = 4.0*(HDIF*WMLT)+(w*WMLT+XW);
+            end else begin
+              sourcePerimeter = 2.0*(HDIF*WMLT);
+            end
+          end else begin
+            sourcePerimeter = sourcePerimeter*WMLT;
+          end
+          areaSourceBulkCapacitance = sourceArea*CJ;
+          periSourceBulkCapacitance = sourcePerimeter*CJSW;
+          gateSourceBulkCapacitance = (w*WMLT+XW)*CJGATE;
+        end
+        11: begin
+          drainArea = (w*WMLT+XW)*WMLT;
+          drainPerimeter = w*WMLT+XW;
+          areaDrainBulkCapacitance = drainArea*CJ;
+          periDrainBulkCapacitance = drainPerimeter*CJSW;
+          gateDrainBulkCapacitance = 0.0;
+          sourceArea = (w*WMLT+XW)*WMLT;
+          sourcePerimeter = w*WMLT+XW;
+          areaSourceBulkCapacitance = sourceArea*CJ;
+          periSourceBulkCapacitance = sourcePerimeter*CJSW;
+          gateSourceBulkCapacitance = 0.0;
+        end
+        12: begin
+          if (CALCACM==1) begin
+            if (!drainAreaGiven) begin
+              drainArea = 2.0*(HDIF*WMLT)*(w*WMLT+XW);
+            end else begin
+              drainArea = drainArea*WMLT*WMLT;
+            end
+            if (!drainPerimeterGiven) begin
+              drainPerimeter = 4.0*(HDIF*WMLT)+2.0*(w*WMLT+XW);
+            end else begin
+              drainPerimeter = drainPerimeter*WMLT;
+            end
+          end
+          areaDrainBulkCapacitance = drainArea*CJ;
+          if (drainPerimeter>w*WMLT+XW) begin
+            periDrainBulkCapacitance = (drainPerimeter-(w*WMLT+XW))*CJSW;
+            gateDrainBulkCapacitance = (w*WMLT+XW)*CJGATE;
+          end else begin
+            periDrainBulkCapacitance = 0.0;
+            gateDrainBulkCapacitance = drainPerimeter*CJGATE;
+          end
+          if (CALCACM==1) begin
+            if (!sourceAreaGiven) begin
+              sourceArea = 2.0*(HDIF*WMLT)*(w*WMLT+XW);
+            end else begin
+              sourceArea = sourceArea*WMLT*WMLT;
+            end
+            if (!sourcePerimeterGiven) begin
+              sourcePerimeter = 4.0*(HDIF*WMLT)+2.0*(w*WMLT+XW);
+            end else begin
+              sourcePerimeter = sourcePerimeter*WMLT;
+            end
+          end
+          areaSourceBulkCapacitance = sourceArea*CJ;
+          if (sourcePerimeter>w*WMLT+XW) begin
+            periSourceBulkCapacitance = (sourcePerimeter-(w*WMLT+XW))*CJSW;
+            gateSourceBulkCapacitance = (w*WMLT+XW)*CJGATE;
+          end else begin
+            periSourceBulkCapacitance = 0.0;
+            gateSourceBulkCapacitance = sourcePerimeter*CJGATE;
+          end
+        end
+        13: begin
+          drainArea = drainArea*WMLT*WMLT;
+          drainPerimeter = drainPerimeter*WMLT;
+          areaDrainBulkCapacitance = drainArea*CJ;
+          if (drainPerimeter>w*WMLT+XW) begin
+            periDrainBulkCapacitance = (drainPerimeter-(w*WMLT+XW))*CJSW;
+            gateDrainBulkCapacitance = (w*WMLT+XW)*CJGATE;
+          end else begin
+            periDrainBulkCapacitance = 0.0;
+            gateDrainBulkCapacitance = drainPerimeter*CJGATE;
+          end
+          sourceArea = sourceArea*WMLT*WMLT;
+          sourcePerimeter = sourcePerimeter*WMLT;
+          areaSourceBulkCapacitance = sourceArea*CJ;
+          if (sourcePerimeter>w*WMLT+XW) begin
+            periSourceBulkCapacitance = (sourcePerimeter-(w*WMLT+XW))*CJSW;
+            gateSourceBulkCapacitance = (w*WMLT+XW)*CJGATE;
+          end else begin
+            periSourceBulkCapacitance = 0.0;
+            gateSourceBulkCapacitance = sourcePerimeter*CJGATE;
+          end
+        end
+      endcase
+
+      ACM_junctionCapacitances = 0;
     end
   endfunction
 
@@ -2275,7 +2624,11 @@ module sp_bsim3v3(d, g, s, b);
     BSIM3vgs = BSIM3type * $limit(V(g, s_int), DEVlimitOldGet);
     BSIM3vds = BSIM3type * $limit(V(d_int, s_int), DEVlimitOldGet);
     BSIM3vbs = BSIM3type * $limit(V(b, s_int), DEVlimitOldGet);
-    BSIM3vbd = BSIM3type * $limit(V(b, d_int), DEVlimitOldGet);
+    /* Previous vbd from stored previous vbs and vds (C stores vbd = vbs - vds).
+       In reverse mode the limited vbd is encoded in the stored vbs = vbd + vds.
+       A separate $limit state for V(b, d_int) is never written because the load
+       code overwrites vbd right after DEVlimitNewSet. */
+    BSIM3vbd = BSIM3vbs - BSIM3vds;
     
     BSIM3von = BSIM3type * i_BSIM3vth0 - sd_BSIM3k1 * BSIM3sqrtPhi;
     load_vbs = BSIM3type*V(b, s_int);
@@ -2315,7 +2668,6 @@ module sp_bsim3v3(d, g, s, b);
     load_vgs = BSIM3type * $limit(V(g, s_int), DEVlimitNewSet, BSIM3type * load_vgs, limited);
     load_vds = BSIM3type * $limit(V(d_int, s_int), DEVlimitNewSet, BSIM3type * load_vds, limited);
     load_vbs = BSIM3type * $limit(V(b, s_int), DEVlimitNewSet, BSIM3type * load_vbs, limited);
-    vbd = BSIM3type * $limit(V(b, d_int), DEVlimitNewSet, BSIM3type * vbd, limited);
     vbd = load_vbs-load_vds;
     vgd = load_vgs-load_vds;
     vgb = load_vgs-load_vbs;
@@ -2331,10 +2683,12 @@ module sp_bsim3v3(d, g, s, b);
       end else begin
         load_DrainSatCurrent = BSIM3drainArea*BSIM3jctTempSatCurDensity+BSIM3drainPerimeter*BSIM3jctSidewallTempSatCurDensity;
       end
+    end else begin
+      load_error = ACM_saturationCurrents(acm, calcacm, geo, hdif, wmlt, BSIM3w, xw, BSIM3jctTempSatCurDensity, BSIM3jctSidewallTempSatCurDensity, BSIM3drainAreaGiven, BSIM3drainArea, BSIM3drainPerimeterGiven, BSIM3drainPerimeter, BSIM3sourceAreaGiven, BSIM3sourceArea, BSIM3sourcePerimeterGiven, BSIM3sourcePerimeter, load_DrainSatCurrent, load_SourceSatCurrent);
     end
     if (load_SourceSatCurrent<=0.0) begin
       BSIM3gbs = lc_gmin;
-      BSIM3cbs = 0;
+      BSIM3cbs = lc_gmin*load_vbs;
     end else if (ijth==0.0) begin
       evbs = exp(load_vbs/load_Nvtm);
       BSIM3gbs = load_SourceSatCurrent*evbs/load_Nvtm+lc_gmin;
@@ -2350,7 +2704,7 @@ module sp_bsim3v3(d, g, s, b);
     end
     if (load_DrainSatCurrent<=0.0) begin
       BSIM3gbd = lc_gmin;
-      BSIM3cbd = 0;
+      BSIM3cbd = lc_gmin*vbd;
     end else if (ijth==0.0) begin
       evbd = exp(vbd/load_Nvtm);
       BSIM3gbd = load_DrainSatCurrent*evbd/load_Nvtm+lc_gmin;
@@ -3715,6 +4069,8 @@ module sp_bsim3v3(d, g, s, b);
         czbssw = BSIM3unitLengthSidewallTempJctCap*(BSIM3sourcePerimeter-BSIM3weff);
         czbsswg = BSIM3unitLengthGateSidewallTempJctCap*BSIM3weff;
       end
+    end else begin
+      load_error = ACM_junctionCapacitances(acm, calcacm, geo, hdif, wmlt, BSIM3w, xw, BSIM3drainAreaGiven, BSIM3drainArea, BSIM3drainPerimeterGiven, BSIM3drainPerimeter, BSIM3sourceAreaGiven, BSIM3sourceArea, BSIM3sourcePerimeterGiven, BSIM3sourcePerimeter, BSIM3unitAreaTempJctCap, BSIM3unitLengthSidewallTempJctCap, BSIM3unitLengthGateSidewallJctCap, czbd, czbdsw, czbdswg, czbs, czbssw, czbsswg);
     end
     MJ = mj;
     MJSW = mjsw;
@@ -4062,7 +4418,7 @@ module sp_bsim3v3(d, g, s, b);
       FwdSum = Gm+Gmbs;
       RevSum = 0.0;
       cdreq = BSIM3type*cdrain;
-      ceqbd = -BSIM3type*(BSIM3csub-BSIM3gbds*load_vds);
+      ceqbd = -BSIM3type*BSIM3csub;
       ceqbs = 0.0;
       gbbdp = -BSIM3gbds;
       gbbsp = BSIM3gbds+BSIM3gbgs+BSIM3gbbs;
@@ -4080,7 +4436,7 @@ module sp_bsim3v3(d, g, s, b);
       FwdSum = 0.0;
       RevSum = -(Gm+Gmbs);
       cdreq = -BSIM3type*cdrain;
-      ceqbs = -BSIM3type*(BSIM3csub+BSIM3gbds*load_vds);
+      ceqbs = -BSIM3type*BSIM3csub;
       ceqbd = 0.0;
       gbbsp = -BSIM3gbds;
       gbbdp = BSIM3gbds+BSIM3gbgs+BSIM3gbbs;
