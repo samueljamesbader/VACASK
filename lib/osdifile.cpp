@@ -102,21 +102,22 @@ OsdiFile::OsdiFile(void* handle_, std::string file_, Status& s)
     // Attributes table
     attributes = ((OsdiAttribute*)dynamicLibrarySymbol(handle, "OSDI_ATTRIBUTES"));
     
-    // Natures table
-    natures = ((OsdiNature*)dynamicLibrarySymbol(handle, "OSDI_NATURES"));
-    auto nptr = ((uint32_t*)dynamicLibrarySymbol(handle, "OSDI_NATURES_LEN"));
-    naturesCount = nptr ? *nptr : 0;
+    // Natures and disciplines tables (OSDI 0.5 only)
+    natures = nullptr;
+    naturesCount = 0;
+    disciplines = nullptr;
+    disciplinesCount = 0;
+    if (experimental) {
+        natures = ((OsdiNature*)dynamicLibrarySymbol(handle, "OSDI_NATURES"));
+        auto nptr = ((uint32_t*)dynamicLibrarySymbol(handle, "OSDI_NATURES_LEN"));
+        naturesCount = natures && nptr ? *nptr : 0;
+        disciplines = ((OsdiDiscipline*)dynamicLibrarySymbol(handle, "OSDI_DISCIPLINES"));
+        auto dptr = ((uint32_t*)dynamicLibrarySymbol(handle, "OSDI_DISCIPLINES_LEN"));
+        disciplinesCount = disciplines && dptr ? *dptr : 0;
+    }
+    // Includes hidden natures d.potential/d.flow
     for(OsdiNatureIndex i=0; i<naturesCount; i++) {
         natureId.push_back(NatureRegistry::natureId(file, natures[i].name));
-    }
-
-    // Disciplines table
-    disciplines = ((OsdiDiscipline*)dynamicLibrarySymbol(handle, "OSDI_DISCIPLINES"));
-    auto dptr = ((uint32_t*)dynamicLibrarySymbol(handle, "OSDI_DISCIPLINES_LEN"));
-    disciplinesCount = dptr ? *dptr : 0;
-    for(OsdiNatureIndex i=0; i<disciplinesCount; i++) {
-        disciplineFlowId.push_back(NatureRegistry::natureId(file, std::string(disciplines[i].name)+".flow"));
-        disciplinePotentialId.push_back(NatureRegistry::natureId(file, std::string(disciplines[i].name)+".potential"));
     }
 
     // Process natures and disciplines to collect abstol values
@@ -498,13 +499,8 @@ void OsdiFile::dump(int indent, std::ostream& os) const {
         for(decltype(naturesCount) i=0; i<naturesCount; i++) {
             auto nat = natures+i;
             os << pfx << "  " << i << ": " << nat->name << "\n";
-            switch (nat->parent_type) {
-                case NATREF_NATURE:
-                    os << pfx << "    parent: nature("  << nat->parent << ")\n"; break;
-                case NATREF_DISCIPLINE_FLOW:
-                    os << pfx << "    parent: discipline("  << nat->parent << ") flow\n"; break;
-                case NATREF_DISCIPLINE_POTENTIAL:
-                    os << pfx << "    parent: discipline("  << nat->parent << ") potential\n"; break;
+            if (nat->parent!=UINT32_MAX) {
+                os << pfx << "    parent: nature("  << nat->parent << ")\n";
             }
             if (nat->ddt!=UINT32_MAX) {
                 os << pfx << "    ddt nature: nature("  << nat->ddt << ")\n";
@@ -534,7 +530,7 @@ void OsdiFile::dump(int indent, std::ostream& os) const {
                 os << pfx << "    potential: nature("  << disc->potential << ")\n";
             }
             if (disc->domain!=DOMAIN_NOT_GIVEN) {
-                os << pfx << "    domain: "  << (disc->domain==DOMAIN_CONTINUOUS ? "contiuous" : "discrete" ) << "\n";
+                os << pfx << "    domain: "  << (disc->domain==DOMAIN_CONTINUOUS ? "continuous" : "discrete" ) << "\n";
             }
             if (attributes) {
                 auto at = disc->attr_start;

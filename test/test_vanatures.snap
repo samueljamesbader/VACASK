@@ -1,0 +1,311 @@
+Simulating: Natures, disciplines, and idt nature resolution
+  Natures:
+    0: Pot
+      attributes (3)
+        units = "P"
+        access = "Pa"
+        abstol = 1e-06
+    1: Flw
+      idt nature: nature(2)
+      attributes (4)
+        units = "F"
+        access = "Fa"
+        abstol = 1e-12
+        idt_nature = "Chg"
+    2: Chg
+      ddt nature: nature(1)
+      attributes (4)
+        units = "C"
+        access = "Ca"
+        abstol = 1e-14
+        ddt_nature = "Flw"
+    3: Cnt
+      idt nature: nature(3)
+      attributes (4)
+        units = "n"
+        access = "Na"
+        abstol = 2
+        idt_nature = "Cnt"
+    4: PotD
+      parent: nature(0)
+      attributes (0)
+    5: FlwD
+      parent: nature(1)
+      attributes (1)
+        abstol = 1e-11
+    6: ChgD
+      parent: nature(2)
+      attributes (1)
+        abstol = 1e-15
+    7: FlwO
+      parent: nature(1)
+      idt nature: nature(6)
+      attributes (1)
+        idt_nature = "ChgD"
+    8: CntD
+      parent: nature(3)
+      attributes (1)
+        abstol = 4
+    9: CntDD
+      parent: nature(8)
+      attributes (0)
+    10: FromPot
+      parent: nature(15)
+      attributes (0)
+    11: FromFlow
+      parent: nature(16)
+      attributes (1)
+        abstol = 1e-08
+    12: FromFlow2
+      parent: nature(11)
+      attributes (0)
+    13: Fwd
+      idt nature: nature(14)
+      attributes (4)
+        units = "W"
+        access = "Wa"
+        abstol = 10
+        idt_nature = "Later"
+    14: Later
+      idt nature: nature(13)
+      attributes (4)
+        units = "L"
+        access = "La"
+        abstol = 20
+        idt_nature = "Fwd"
+    15: ovr.potential
+      parent: nature(0)
+      attributes (1)
+        abstol = 0.001
+    16: ovr.flow
+      parent: nature(1)
+      idt nature: nature(6)
+      attributes (3)
+        abstol = 1e-09
+        idt_nature = "ChgD"
+        myflowattr = 5
+    17: plain.potential
+      parent: nature(0)
+      attributes (0)
+    18: plain.flow
+      parent: nature(1)
+      attributes (0)
+    19: frm.potential
+      parent: nature(10)
+      attributes (0)
+    20: frm.flow
+      parent: nature(12)
+      attributes (0)
+    21: deriv.potential
+      parent: nature(4)
+      attributes (0)
+    22: deriv.flow
+      parent: nature(5)
+      attributes (0)
+    23: ovrref.potential
+      parent: nature(9)
+      attributes (0)
+    24: ovrref.flow
+      parent: nature(7)
+      attributes (1)
+        abstol = 1e-10
+    25: dtovr.potential
+      parent: nature(0)
+      idt nature: nature(4)
+      attributes (2)
+        abstol = 1e-05
+        idt_nature = "PotD"
+    26: dtovr.flow
+      parent: nature(2)
+      ddt nature: nature(5)
+      attributes (1)
+        ddt_nature = "FlwD"
+    27: cyc.potential
+      parent: nature(13)
+      attributes (0)
+    28: cyc.flow
+      parent: nature(14)
+      attributes (0)
+    29: potonly.potential
+      parent: nature(3)
+      attributes (0)
+  Disciplines:
+    0: ovr
+      flow: nature(16)
+      potential: nature(15)
+      domain: continuous
+      flow attributes (3)
+        abstol = 1e-09
+        idt_nature = "ChgD"
+        myflowattr = 5
+      potential attributes (1)
+        abstol = 0.001
+      user attributes (4)
+        potential = "Pot"
+        flow = "Flw"
+        domain = "continuous"
+        myattr = "x"
+    1: plain
+      flow: nature(18)
+      potential: nature(17)
+      user attributes (2)
+        potential = "Pot"
+        flow = "Flw"
+    2: frm
+      flow: nature(20)
+      potential: nature(19)
+      user attributes (2)
+        potential = "FromPot"
+        flow = "FromFlow2"
+    3: deriv
+      flow: nature(22)
+      potential: nature(21)
+      user attributes (2)
+        potential = "PotD"
+        flow = "FlwD"
+    4: ovrref
+      flow: nature(24)
+      potential: nature(23)
+      flow attributes (1)
+        abstol = 1e-10
+      user attributes (2)
+        potential = "CntDD"
+        flow = "FlwO"
+    5: dtovr
+      flow: nature(26)
+      potential: nature(25)
+      flow attributes (1)
+        ddt_nature = "FlwD"
+      potential attributes (2)
+        abstol = 1e-05
+        idt_nature = "PotD"
+      user attributes (2)
+        potential = "Pot"
+        flow = "Chg"
+    6: cyc
+      flow: nature(28)
+      potential: nature(27)
+      user attributes (2)
+        potential = "Fwd"
+        flow = "Later"
+    7: potonly
+      potential: nature(29)
+      domain: continuous
+      user attributes (2)
+        potential = "Cnt"
+        domain = "continuous"
+    8: empty
+    9: digital
+      domain: discrete
+      user attributes (1)
+        domain = "discrete"
+  Modules:
+    0: "natmod" exposed as "natmod"
+
+  Flags:
+    bypassable
+  Nodes (terminals+internals=9, terminals=9):
+    a, ovr.potential [P], residual ovr.flow [F], resistive
+    b, plain.potential [P], residual plain.flow [F], resistive
+    c, cyc.potential [W], residual cyc.flow [L], resistive
+    d, deriv.potential [P], residual deriv.flow [F], resistive
+    e, ovrref.potential [n], residual ovrref.flow [F], resistive
+    f, frm.potential [P], residual frm.flow [F], resistive
+    g, dtovr.potential [P], residual dtovr.flow [C], resistive
+    h, potonly.potential [n], residual <none> []
+    i, <none> [], residual <none> [], resistive
+  Absolute tolerances in Verilog-A mode:
+    a: abstol=0.001    idt_abstol=0.001    res_abstol=1e-09    res_idt_abstol=1e-15   
+    b: abstol=1e-06    idt_abstol=1e-06    res_abstol=1e-12    res_idt_abstol=1e-14   
+    c: abstol=10       idt_abstol=20       res_abstol=20       res_idt_abstol=10      
+    d: abstol=1e-06    idt_abstol=1e-06    res_abstol=1e-11    res_idt_abstol=1e-14   
+    e: abstol=4        idt_abstol=4        res_abstol=1e-10    res_idt_abstol=1e-15   
+    f: abstol=0.001    idt_abstol=0.001    res_abstol=1e-08    res_idt_abstol=1e-15   
+    g: abstol=1e-05    idt_abstol=1e-06    res_abstol=1e-14    res_idt_abstol=1e-14   
+    h: abstol=2        idt_abstol=2        res_abstol=<none>   res_idt_abstol=<none>  
+    i: abstol=<none>   idt_abstol=<none>   res_abstol=<none>   res_idt_abstol=<none>  
+  Model inputs:
+    a - i
+  Jacobian entries (11 nonzeros, 11 resistive, 0 reactive):
+    (a, a): resistive constant
+    (a, i): resistive constant
+    (b, b): resistive constant
+    (c, c): resistive constant
+    (d, d): resistive constant
+    (e, e): resistive constant
+    (e, h): resistive constant
+    (f, f): resistive constant
+    (g, g): resistive constant
+    (i, a): resistive constant
+    (i, i): resistive constant
+  Number of internal states: 0
+  Model parameters:
+    id=0: $mfactor: "Multiplier (Verilog-A $mfactor)"
+  Instance parameters:
+    id=0: $mfactor: "Multiplier (Verilog-A $mfactor)"
+  Model structure size   : 16 bytes
+  Instance structure size: 248 bytes
+
+--- tolmode spice --- 
+Tolerances for unknowns/residuals:
+  1 : a : unknown .voltage/.flux, residual .current/.charge
+  1 :   abstol=1e-06    idt_abstol=1e-14    res_abstol=1e-12    res_idt_abstol=1e-15   
+  2 : b : unknown .voltage/.flux, residual .current/.charge
+  2 :   abstol=1e-06    idt_abstol=1e-14    res_abstol=1e-12    res_idt_abstol=1e-15   
+  3 : c : unknown .voltage/.flux, residual .current/.charge
+  3 :   abstol=1e-06    idt_abstol=1e-14    res_abstol=1e-12    res_idt_abstol=1e-15   
+  4 : d : unknown .voltage/.flux, residual .current/.charge
+  4 :   abstol=1e-06    idt_abstol=1e-14    res_abstol=1e-12    res_idt_abstol=1e-15   
+  5 : e : unknown .voltage/.flux, residual .current/.charge
+  5 :   abstol=1e-06    idt_abstol=1e-14    res_abstol=1e-12    res_idt_abstol=1e-15   
+  6 : f : unknown .voltage/.flux, residual .current/.charge
+  6 :   abstol=1e-06    idt_abstol=1e-14    res_abstol=1e-12    res_idt_abstol=1e-15   
+  7 : g : unknown .voltage/.flux, residual .current/.charge
+  7 :   abstol=1e-06    idt_abstol=1e-14    res_abstol=1e-12    res_idt_abstol=1e-15   
+  8 : h : unknown .voltage/.flux, residual .current/.charge
+  8 :   abstol=1e-06    idt_abstol=1e-14    res_abstol=1e-12    res_idt_abstol=1e-15   
+  9 : i : unknown .voltage/.flux, residual .current/.charge
+  9 :   abstol=1e-06    idt_abstol=1e-14    res_abstol=1e-12    res_idt_abstol=1e-15   
+
+--- tolmode va --- 
+Tolerances for unknowns/residuals:
+  1 : a : unknown ovr.potential/ovr.potential, residual ovr.flow/ChgD
+  1 :   abstol=0.001    idt_abstol=0.001    res_abstol=1e-09    res_idt_abstol=1e-15   
+  2 : b : unknown plain.potential/plain.potential, residual plain.flow/Chg
+  2 :   abstol=1e-06    idt_abstol=1e-06    res_abstol=1e-12    res_idt_abstol=1e-14   
+  3 : c : unknown cyc.potential/Later, residual cyc.flow/Fwd
+  3 :   abstol=10       idt_abstol=20       res_abstol=20       res_idt_abstol=10      
+  4 : d : unknown deriv.potential/deriv.potential, residual deriv.flow/Chg
+  4 :   abstol=1e-06    idt_abstol=1e-06    res_abstol=1e-11    res_idt_abstol=1e-14   
+  5 : e : unknown ovrref.potential/ovrref.potential, residual ovrref.flow/ChgD
+  5 :   abstol=4        idt_abstol=4        res_abstol=1e-10    res_idt_abstol=1e-15   
+  6 : f : unknown frm.potential/frm.potential, residual frm.flow/ChgD
+  6 :   abstol=0.001    idt_abstol=0.001    res_abstol=1e-08    res_idt_abstol=1e-15   
+  7 : g : unknown dtovr.potential/PotD, residual dtovr.flow/dtovr.flow
+  7 :   abstol=1e-05    idt_abstol=1e-06    res_abstol=1e-14    res_idt_abstol=1e-14   
+  8 : h : unknown potonly.potential/potonly.potential, residual /
+  8 :   abstol=2        idt_abstol=2        res_abstol=<none>   res_idt_abstol=<none>  
+  9 : i : unknown /, residual /
+  9 :   abstol=<none>   idt_abstol=<none>   res_abstol=<none>   res_idt_abstol=<none>  
+
+--- tolmode mixed --- 
+Tolerances for unknowns/residuals:
+  1 : a : unknown ovr.potential/ovr.potential, residual ovr.flow/ChgD
+  1 :   abstol=0.001    idt_abstol=0.001    res_abstol=1e-09    res_idt_abstol=1e-15   
+  2 : b : unknown plain.potential/plain.potential, residual plain.flow/Chg
+  2 :   abstol=1e-06    idt_abstol=1e-06    res_abstol=1e-12    res_idt_abstol=1e-14   
+  3 : c : unknown cyc.potential/Later, residual cyc.flow/Fwd
+  3 :   abstol=10       idt_abstol=20       res_abstol=20       res_idt_abstol=10      
+  4 : d : unknown deriv.potential/deriv.potential, residual deriv.flow/Chg
+  4 :   abstol=1e-06    idt_abstol=1e-06    res_abstol=1e-11    res_idt_abstol=1e-14   
+  5 : e : unknown ovrref.potential/ovrref.potential, residual ovrref.flow/ChgD
+  5 :   abstol=4        idt_abstol=4        res_abstol=1e-10    res_idt_abstol=1e-15   
+  6 : f : unknown frm.potential/frm.potential, residual frm.flow/ChgD
+  6 :   abstol=0.001    idt_abstol=0.001    res_abstol=1e-08    res_idt_abstol=1e-15   
+  7 : g : unknown dtovr.potential/PotD, residual dtovr.flow/dtovr.flow
+  7 :   abstol=1e-05    idt_abstol=1e-06    res_abstol=1e-14    res_idt_abstol=1e-14   
+  8 : h : unknown potonly.potential/potonly.potential, residual .current/.charge
+  8 :   abstol=2        idt_abstol=2        res_abstol=1e-12    res_idt_abstol=1e-15   
+  9 : i : unknown .voltage/.flux, residual .current/.charge
+  9 :   abstol=1e-06    idt_abstol=1e-14    res_abstol=1e-12    res_idt_abstol=1e-15   
+

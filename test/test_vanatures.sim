@@ -1,0 +1,239 @@
+Natures, disciplines, and idt nature resolution
+
+// Covers
+// - base natures, idt_nature as a forward reference, idt_nature set to the nature itself,
+// - derived natures (nature parent, parent through a discipline slot, two-level chains),
+// - abstol and idt_nature inherited from the parent, abstol overridden,
+// - idt_nature override related to the parent's idt nature,
+// - discipline overrides (abstol, idt_nature, ddt_nature, user attributes),
+// - hidden natures d.potential/d.flow created for every bound discipline slot,
+// - an idt cycle between base natures, a discipline declared before its flow nature,
+// - potential-only, natureless, and discrete disciplines.
+//
+// Idt nature resolution
+// - a given idt_nature is used,
+// - a base nature without idt_nature is its own idt nature,
+// - otherwise the parent's idt nature is inherited, unless it is the parent itself,
+//   then the nature is its own idt nature,
+// - the idt abstol is the abstol of the idt nature (inherited along its parent chain).
+//
+// Expected tolerances (abstol, idt abstol) of unknown (potential) and residual (flow)
+//   node  discipline  unknown                                  residual
+//   a     ovr         ovr.potential 1e-3, ovr.potential 1e-3   ovr.flow 1e-9, ChgD 1e-15
+//   b     plain       plain.potential 1e-6, plain.potential    plain.flow 1e-12, Chg 1e-14
+//   c     cyc         cyc.potential 10, Later 20               cyc.flow 20, Fwd 10
+//   d     deriv       deriv.potential 1e-6, deriv.potential    deriv.flow 1e-11, Chg 1e-14
+//   e     ovrref      ovrref.potential 4, ovrref.potential     ovrref.flow 1e-10, ChgD 1e-15
+//   f     frm         frm.potential 1e-3, frm.potential        frm.flow 1e-8, ChgD 1e-15
+//   g     dtovr       dtovr.potential 1e-5, PotD 1e-6          dtovr.flow 1e-14, dtovr.flow
+//   h     potonly     potonly.potential 2, potonly.potential   none
+//   i     empty       none                                     none
+//
+// In tolmode="spice" all tolerances are builtin SPICE natures. In tolmode="mixed"
+// unknowns/residuals without a Verilog-A abstol (nodes h and i) fall back to SPICE natures.
+//
+// The nature/discipline tables and tolerances in all three tolerance modes are
+// compared with the snapshot in test_vanatures.snap.
+
+ground 0
+
+load "natmod.va"
+
+model natmod natmod
+
+x1 (a b c d e f g h i) natmod
+
+control
+  postprocess(PYTHON, "runme.py")
+  print device_file("natmod")
+  print device("natmod")
+
+  print ("--- tolmode spice ---")
+  options tolmode="spice"
+  print tolerances
+
+  print ("--- tolmode va ---")
+  options tolmode="va"
+  print tolerances
+
+  print ("--- tolmode mixed ---")
+  options tolmode="mixed"
+  print tolerances
+endc
+
+embed "natmod.va" <<<FILE
+// Base natures
+nature Pot
+    units = "P";
+    access = Pa;
+    abstol = 1e-6;
+endnature
+
+// idt_nature is a forward reference
+nature Flw
+    units = "F";
+    access = Fa;
+    abstol = 1e-12;
+    idt_nature = Chg;
+endnature
+
+nature Chg
+    units = "C";
+    access = Ca;
+    abstol = 1e-14;
+    ddt_nature = Flw;
+endnature
+
+// idt_nature is the nature itself
+nature Cnt
+    units = "n";
+    access = Na;
+    abstol = 2;
+    idt_nature = Cnt;
+endnature
+
+// Inherits everything, the parent is its own idt nature -> PotD is its own idt nature
+nature PotD : Pot
+endnature
+
+// Inherits idt_nature Chg
+nature FlwD : Flw
+    abstol = 1e-11;
+endnature
+
+nature ChgD : Chg
+    abstol = 1e-15;
+endnature
+
+// idt_nature override related to the parent's idt nature (Chg)
+nature FlwO : Flw
+    idt_nature = ChgD;
+endnature
+
+// Parent's idt_nature is the parent itself -> CntD is its own idt nature
+nature CntD : Cnt
+    abstol = 4;
+endnature
+
+// Two levels deep, abstol from CntD
+nature CntDD : CntD
+endnature
+
+// Discipline with flow/potential overrides and user attributes
+discipline ovr
+    potential Pot;
+    potential.abstol = 1e-3;
+    flow Flw;
+    flow.abstol = 1e-9;
+    flow.idt_nature = ChgD;
+    flow.myflowattr = 5;
+    domain continuous;
+    myattr = "x";
+enddiscipline
+
+// No overrides
+discipline plain
+    potential Pot;
+    flow Flw;
+enddiscipline
+
+// Natures derived from discipline slots get the discipline overrides
+nature FromPot : ovr.potential
+endnature
+
+nature FromFlow : ovr.flow
+    abstol = 1e-8;
+endnature
+
+nature FromFlow2 : FromFlow
+endnature
+
+discipline frm
+    potential FromPot;
+    flow FromFlow2;
+enddiscipline
+
+// Derived natures bound in disciplines
+discipline deriv
+    potential PotD;
+    flow FlwD;
+enddiscipline
+
+discipline ovrref
+    potential CntDD;
+    flow FlwO;
+    flow.abstol = 1e-10;
+enddiscipline
+
+// ddt_nature/idt_nature overrides in a discipline
+discipline dtovr
+    potential Pot;
+    potential.abstol = 1e-5;
+    potential.idt_nature = PotD;
+    flow Chg;
+    flow.ddt_nature = FlwD;
+enddiscipline
+
+// Idt cycle between base natures, discipline declared before its flow nature
+nature Fwd
+    units = "W";
+    access = Wa;
+    abstol = 10;
+    idt_nature = Later;
+endnature
+
+discipline cyc
+    potential Fwd;
+    flow Later;
+enddiscipline
+
+nature Later
+    units = "L";
+    access = La;
+    abstol = 20;
+    idt_nature = Fwd;
+endnature
+
+discipline potonly
+    potential Cnt;
+    domain continuous;
+enddiscipline
+
+discipline empty
+enddiscipline
+
+discipline digital
+    domain discrete;
+enddiscipline
+
+module natmod(a, b, c, d, e, f, g, h, i);
+    inout a, b, c, d, e, f, g, h, i;
+    ovr a;
+    plain b;
+    cyc c;
+    deriv d;
+    ovrref e;
+    frm f;
+    dtovr g;
+    potonly h;
+    empty i;
+
+    analog begin
+        Fa(a) <+ Pa(a)/1k;
+        Fa(b) <+ Pa(b)/1k;
+        La(c) <+ Wa(c)/1k;
+        Fa(d) <+ Pa(d)/1k;
+        Fa(e) <+ Na(e)/1k + Na(h)/1k;
+        Fa(f) <+ Pa(f)/1k;
+        Ca(g) <+ Pa(g)/1k;
+        Fa(a, i) <+ Pa(a, i)/1k;
+    end
+endmodule
+>>>FILE
+
+embed "runme.py" <<<FILE
+from vacask.runtest import *
+
+# Natures and disciplines are only exported by OSDI 0.5 modules
+skipUnlessOsdi(5, "natmod.osdi", "natures and disciplines")
+>>>FILE

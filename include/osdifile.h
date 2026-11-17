@@ -279,6 +279,9 @@ public:
     auto& nonzeroResistiveJacobianEntries(OsdiDeviceIndex deviceIndex) { return nonzeroResistiveJacNdx[deviceIndex]; };
     auto& nonzeroReactiveJacobianEntries(OsdiDeviceIndex deviceIndex) { return nonzeroReactiveJacNdx[deviceIndex]; };
 
+    // Natures/disciplines are available (OSDI 0.5 only)
+    bool providesNatures() const { return experimental; };
+
     // Access to disciplines and natures
     const OsdiNature* nature(OsdiNatureIndex index) const { if (natures && index!=UINT32_MAX && index<naturesCount) return natures+index; else return nullptr; };
     const OsdiDiscipline* discipline(OsdiDisciplineIndex index) const { if (disciplines && index!=UINT32_MAX && index<disciplinesCount) return disciplines+index; else return nullptr; };
@@ -329,42 +332,13 @@ public:
         }
     };
 
-    // OsdiNatureRef to NatureTolerance and idt NatureTolerance
-    std::tuple<NatureTolerance, NatureTolerance> natrefTolerances(OsdiNatureRef& natref) const {
-        switch (natref.ref_type) {
-            case NATREF_NATURE:
-                return std::make_tuple(
-                    NatureTolerance(
-                        natureId[natref.index], 
-                        natureAbstol[natref.index]
-                    ), 
-                    NatureTolerance(
-                        natureIdtId[natref.index], 
-                        natureIdtAbstol[natref.index]
-                    )
-                );
-            case NATREF_DISCIPLINE_FLOW:
-                return std::make_tuple(
-                    NatureTolerance(
-                        disciplineFlowId[natref.index], 
-                        disciplineFlowAbstol[natref.index]
-                    ), 
-                    NatureTolerance(
-                        disciplineFlowIdtId[natref.index], 
-                        disciplineFlowIdtAbstol[natref.index]
-                    )
-                );
-            case NATREF_DISCIPLINE_POTENTIAL:
-                return std::make_tuple(
-                    NatureTolerance(
-                        disciplinePotentialId[natref.index], 
-                        disciplinePotentialAbstol[natref.index]
-                    ), 
-                    NatureTolerance(
-                        disciplinePotentialIdtId[natref.index], 
-                        disciplinePotentialIdtAbstol[natref.index]
-                    )
-                );
+    // Natures table index to NatureTolerance and idt NatureTolerance
+    std::tuple<NatureTolerance, NatureTolerance> natureTolerances(OsdiNatureIndex ndx) const {
+        if (ndx<naturesCount) {
+            return std::make_tuple(
+                NatureTolerance(natureId[ndx], natureAbstol[ndx]),
+                NatureTolerance(natureIdtId[ndx], natureIdtAbstol[ndx])
+            );
         }
         return std::make_tuple(
             NatureTolerance(
@@ -379,11 +353,16 @@ public:
     }
 
     // Absolute tolerances as NatureTolerance (unknown, unknown idt, residual, residual idt)
+    // OSDI 0.4: no natures
     std::tuple<NatureTolerance, NatureTolerance, NatureTolerance, NatureTolerance> tolerances(OsdiDeviceIndex deviceIndex, TerminalIndex node) const {
+        if (!experimental) {
+            return std::tuple_cat(natureTolerances(UINT32_MAX), natureTolerances(UINT32_MAX));
+        }
         auto desc = descriptors[deviceIndex];
-        auto& un = desc->unknown_nature[node];
-        auto& rn = desc->residual_nature[node];
-        return std::tuple_cat(natrefTolerances(un), natrefTolerances(rn));
+        return std::tuple_cat(
+            natureTolerances(desc->unknown_nature[node]),
+            natureTolerances(desc->residual_nature[node])
+        );
     }
     
     // Dump
@@ -403,8 +382,6 @@ private:
     OsdiDiscipline* disciplines;
     OsdiAttribute* attributes;
     std::vector<NatureId> natureId;
-    std::vector<NatureId> disciplineFlowId;
-    std::vector<NatureId> disciplinePotentialId;
     OsdiNatureIndex naturesCount;
     OsdiDisciplineIndex disciplinesCount;
 
@@ -488,20 +465,13 @@ private:
     // Limit functions
     static const OsdiLimitFunction limitFunctionTable[];
 
-    // Process natures and disciplines 
-    // - collect abstol values for each nature and its idt nature
+    // Process natures
+    // - resolve abstol values for each nature and its idt nature
     void processNaturesAndDisciplines();
 
     std::vector<double> natureAbstol;
     std::vector<NatureId> natureIdtId;
     std::vector<double> natureIdtAbstol;
-
-    std::vector<double> disciplineFlowAbstol;
-    std::vector<NatureId> disciplineFlowIdtId;
-    std::vector<double> disciplineFlowIdtAbstol;
-    std::vector<double> disciplinePotentialAbstol;
-    std::vector<NatureId> disciplinePotentialIdtId;
-    std::vector<double> disciplinePotentialIdtAbstol;
 };
 
 }

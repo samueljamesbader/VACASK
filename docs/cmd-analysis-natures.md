@@ -45,6 +45,10 @@ The output includes an "Absolute tolerances in Verilog-A mode" section listing t
 
 `tolmode="mixed"` uses Verilog-A tolerances where available and falls back to SPICE tolerances for unknowns and residuals that have no Verilog-A tolerance assigned.
 
+### OSDI 0.4 models
+
+Models compiled to OSDI 0.4 carry no natures VACASK can use. If such a model has instances in the circuit, only `tolmode="spice"` is allowed. Selecting `va` or `mixed` results in an error.
+
 ## Nature names
 
 ### Names from Verilog-A files
@@ -56,7 +60,9 @@ In `print tolerances` output, tolerance names are derived from discipline names 
 - Tolerance from the flow nature of a discipline: `<discipline>.flow`
 - Tolerance from the potential nature of a discipline: `<discipline>.potential`
 
-Tolerances of integral quantities (idt natures) are resolved to the actual nature name, since Verilog-A does not allow the idt nature of a potential or flow to be overridden in a discipline declaration.
+Each of these behaves as a nature derived from the discipline's bound nature, holding the discipline's overrides. Unset attributes are inherited from the parent nature. 
+
+The idt nature (used for tolerances of integral quantities) is the one given by `idt_nature`. If none is given, a nature without a parent is its own idt nature. A derived nature inherits the parent's idt nature, unless the parent is its own idt nature; then the derived nature is its own idt nature. Therefore an idt tolerance can also be named `<discipline>.flow` or `<discipline>.potential`.
 
 ### Builtin SPICE nature names
 

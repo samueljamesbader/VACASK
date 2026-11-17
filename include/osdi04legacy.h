@@ -66,8 +66,8 @@ typedef struct OsdiDescriptor04 {
   OsdiNodePair* inputs;
   void (*load_jacobian_with_offset_resist)(void *inst, void* model, size_t offset);
   void (*load_jacobian_with_offset_react)(void *inst, void* model, size_t offset);
-  OsdiNatureRef* unknown_nature;
-  OsdiNatureRef* residual_nature;
+  void* unknown_nature;
+  void* residual_nature;
   uint32_t *noise_source_type;
   void (*load_noise_params)(void *inst, void *model, double *power, double *exponent);
   uint32_t module_flags;

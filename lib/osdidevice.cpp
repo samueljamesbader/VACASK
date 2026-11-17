@@ -376,6 +376,18 @@ std::tuple<bool, bool, bool> OsdiDevice::setup(Circuit& circuit, CommonData& com
 }
 
 bool OsdiDevice::setStaticTolerances(Circuit& circuit, CommonData& commons, Status& s) {
+    // OSDI 0.4 provides no natures, only spice tolerance mode is supported
+    if (!file()->providesNatures() && circuit.simulatorOptions().core().tolmode!=SimulatorOptions::tolmodeSpice) {
+        for(auto model : models()) {
+            if (model->instanceCount()>0) {
+                s.set(
+                    Status::Unsupported,
+                    std::string("Device '")+std::string(name())+"' from an OSDI 0.4 file supports only tolmode=\"spice\"."
+                );
+                return false;
+            }
+        }
+    }
     for(auto model : models()) {
         if (model->instanceCount()==0) {
             continue;
@@ -727,24 +739,9 @@ bool OsdiDevice::processInitInfo(Circuit& circuit, OsdiInitInfo& initInfo, const
 
 void OsdiDevice::dump(int indent, std::ostream& os) const {
     // Nature formatter
-    auto natref = [this](OsdiNatureRef ref) -> const std::string {
-        switch (ref.ref_type) {
-            case NATREF_NATURE: 
-                if (auto nat = file()->nature(ref.index)) {
-                    return nat->name;
-                }
-                break;
-            case NATREF_DISCIPLINE_FLOW: 
-            case NATREF_DISCIPLINE_POTENTIAL: 
-                if (auto disc = file()->discipline(ref.index)) {
-                    auto dname = disc->name;
-                    if (ref.ref_type==NATREF_DISCIPLINE_FLOW) {
-                        return std::string(dname)+".flow"; 
-                    } else {
-                        return std::string(dname)+".potential";
-                    }
-                }
-                break;
+    auto natref = [this](uint32_t ndx) -> const std::string {
+        if (auto nat = file()->nature(ndx)) {
+            return nat->name;
         }
         return "<none>";
     };
@@ -798,8 +795,9 @@ void OsdiDevice::dump(int indent, std::ostream& os) const {
             if (descriptor_->nodes[i].is_flow) {
                 os << " (flow)";
             }
-            auto un = descriptor_->unknown_nature[i];
-            auto rn = descriptor_->residual_nature[i];
+            // OSDI 0.4 nature arrays are not read
+            auto un = file()->providesNatures() ? descriptor_->unknown_nature[i] : UINT32_MAX;
+            auto rn = file()->providesNatures() ? descriptor_->residual_nature[i] : UINT32_MAX;
             os << ", " << natref(un) << " [" << descriptor_->nodes[i].units << "]";
             os << ", residual " << natref(rn) << " [" << descriptor_->nodes[i].residual_units << "]";
             if (descriptor_->nodes[i].resist_residual_off != UINT32_MAX) {

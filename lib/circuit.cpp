@@ -1092,23 +1092,23 @@ bool Circuit::setStaticTolerances(CommonData& commons, Status& s) {
             auto rn = unknownToReprNode[i];
             if (rn->checkFlags(Node::Flags::FlowNode)) {
                 // Flow node
-                // Unknown is spice voltage (vntol, fluxtol)
-                // Residual is spice current (abstol, chgtol)
-                commons.defaultTolerances(i, 
-                    NatureTolerance(NatureRegistry::spiceVoltage, options.vntol), 
-                    NatureTolerance(NatureRegistry::spiceFlux, options.fluxtol), 
-                    NatureTolerance(NatureRegistry::spiceCurrent, options.abstol), 
-                    NatureTolerance(NatureRegistry::spiceCharge, options.chgtol)
+                // Unknown is spice current (abstol, chgtol)
+                // Residual is spice voltage (vntol, fluxtol)
+                commons.defaultTolerances(i,
+                    NatureTolerance(NatureRegistry::spiceCurrent, options.abstol),
+                    NatureTolerance(NatureRegistry::spiceCharge, options.chgtol),
+                    NatureTolerance(NatureRegistry::spiceVoltage, options.vntol),
+                    NatureTolerance(NatureRegistry::spiceFlux, options.fluxtol)
                 );
             } else {
                 // Potential node
-                // Unknown is spice current (abstol, chgtol)
-                // Residual is spice voltage (vntol, fluxtol)
-                commons.defaultTolerances(i, 
-                    NatureTolerance(NatureRegistry::spiceCurrent, options.abstol), 
-                    NatureTolerance(NatureRegistry::spiceCharge, options.chgtol), 
-                    NatureTolerance(NatureRegistry::spiceVoltage, options.vntol), 
-                    NatureTolerance(NatureRegistry::spiceFlux, options.fluxtol)
+                // Unknown is spice voltage (vntol, fluxtol)
+                // Residual is spice current (abstol, chgtol)
+                commons.defaultTolerances(i,
+                    NatureTolerance(NatureRegistry::spiceVoltage, options.vntol),
+                    NatureTolerance(NatureRegistry::spiceFlux, options.fluxtol),
+                    NatureTolerance(NatureRegistry::spiceCurrent, options.abstol),
+                    NatureTolerance(NatureRegistry::spiceCharge, options.chgtol)
                 );
             }
         }
