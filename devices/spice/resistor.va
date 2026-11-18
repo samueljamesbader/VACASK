@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 
 // SPICE flavour: ngspice
-// Version      : ngspice-47-159-g6476dc598
+// Version      : ngspice-47-240-g43958eb1f
 // Origin       : https://sourceforge.net/u/arpadbuermen/ngspice/ci/vadng-pre-48/tree/
-// Date         : 2026-10-07 10:10:18 UTC
+// Date         : 2026-11-18 16:03:10 UTC
 // Module name  : sp_resistor
 // Model variant: default
 // 
@@ -18,6 +18,10 @@
 //   Model parameters tc1, tc2, tce, w, l, bv_max, and r were renamed to 
 //   model_tc1, model_tc2, model_tce, model_w, model_l, model_bv_max, and model_r 
 //   due to name conflicts with instance parameters.
+//   
+//   Instance parameter ac (AC resistance value) was removed because
+//   Verilog-A cannot use a different resistance in AC analysis. The
+//   resistance used in AC analysis is always the DC resistance.
 //
 //   Full noise model used (appropriate for all noise analyses).
 //

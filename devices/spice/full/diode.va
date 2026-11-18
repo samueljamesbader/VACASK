@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 
 // SPICE flavour: ngspice
-// Version      : ngspice-47-159-g6476dc598
+// Version      : ngspice-47-240-g43958eb1f
 // Origin       : https://sourceforge.net/u/arpadbuermen/ngspice/ci/vadng-pre-48/tree/
-// Date         : 2026-10-07 10:13:59 UTC
+// Date         : 2026-11-18 16:03:08 UTC
 // Module name  : sp_diode
 // Model variant: full
 // 
@@ -1235,6 +1235,7 @@ module sp_diode(a, c);
     p = itot*DIOvoltage+itot*itot/DIOtConductance;
 
     // Model output variable computation
+    cond = DIOconductance;
 
   end
 endmodule

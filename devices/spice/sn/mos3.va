@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 
 // SPICE flavour: ngspice
-// Version      : ngspice-47-159-g6476dc598
+// Version      : ngspice-47-240-g43958eb1f
 // Origin       : https://sourceforge.net/u/arpadbuermen/ngspice/ci/vadng-pre-48/tree/
-// Date         : 2026-10-07 10:13:31 UTC
+// Date         : 2026-11-18 16:02:55 UTC
 // Module name  : sp_mos3
 // Model variant: sn
 // 
@@ -1611,6 +1611,9 @@ module sp_mos3(d, g, s, b);
     qbd = MOS3qbd;
 
     // Model output variable computation
+    xd = MOS3coeffDepLayWidth;
+    alpha = MOS3alpha;
+    input_delta = delta;
 
   end
 endmodule

@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 
 // SPICE flavour: ngspice
-// Version      : ngspice-47-159-g6476dc598
+// Version      : ngspice-47-240-g43958eb1f
 // Origin       : https://sourceforge.net/u/arpadbuermen/ngspice/ci/vadng-pre-48/tree/
-// Date         : 2026-10-07 10:10:37 UTC
+// Date         : 2026-11-18 16:03:06 UTC
 // Module name  : sp_bjt
 // Model variant: default
 // 
@@ -19,8 +19,9 @@
 //   
 //   Device type is set by the type parameter to NPN (1) or PNP (-1). 
 //   
-//   Model parameter subs chooses whether the device is vertical 
-//   (1, default) or lateral (-1). 
+//   Model parameter subs chooses whether the device is vertical
+//   (1) or lateral (-1). If subs is not given (or is invalid) it defaults
+//   to vertical for NPN and lateral for PNP devices.
 //   
 //   Output variables is, csub, vaf, var, ikf, and ikr were renamed to 
 //   isubs, csubs, vaf_i, var_i, ikf_i, and ikr_i due to conflicts with 
@@ -87,7 +88,7 @@ module sp_bjt(c, b, e, sub);
 
   // Model parameters
   (* desc = "N-type (1) or P-type (-1)" *) parameter integer type = 1;
-  (* desc = "vertical (1) or lateral (-1)" *) parameter integer subs = 1;
+  (* desc = "vertical (1) or lateral (-1), default: 1 for NPN, -1 for PNP" *) parameter integer subs = 1;
   (* desc = "Parameter measurement temperature" *) parameter real tnom = 0;
   aliasparam tref = tnom;
   (* desc = "Saturation Current" *) parameter real is = 1e-16;
@@ -1253,6 +1254,7 @@ module sp_bjt(c, b, e, sub);
     // Weil-McNamee model of excess phase
     // Implemented as suggested by McAndrew, Huszka, and Coram
     // Excess group delay [s]: BJTexcessPhaseFactor = TD0 = ptf*pi/180*tf
+    // Unlike SPICE3, the same 2nd order filter is used in AC and transient analysis.
     //
     xfinput = cbe/qb;
     tdscale = voltol/curtol;
@@ -1523,6 +1525,8 @@ module sp_bjt(c, b, e, sub);
     end
 
     // Model output variable computation
+    transtimevbcfact = BJTtransitTimeVBCFactor;
+    excessphasefactor = BJTexcessPhaseFactor;
 
   end
 endmodule

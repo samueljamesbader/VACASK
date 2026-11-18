@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 
 // SPICE flavour: ngspice
-// Version      : ngspice-47-159-g6476dc598
+// Version      : ngspice-47-240-g43958eb1f
 // Origin       : https://sourceforge.net/u/arpadbuermen/ngspice/ci/vadng-pre-48/tree/
-// Date         : 2026-10-07 10:15:08 UTC
+// Date         : 2026-11-18 16:02:46 UTC
 // Module name  : sp_vdmos
 // Model variant: full
 // 
@@ -126,7 +126,6 @@ module sp_vdmos(d, g, s, t, tc);
   (* desc = "Parameter measurement temperature" *) parameter real tnom = 0;
   (* desc = "Flicker noise coefficient" *) parameter real kf = 0;
   (* desc = "Flicker noise exponent" *) parameter real af = 1;
-  (* desc = "DMOS transistor" *) parameter real vdmos = 1;
   (* desc = "Quasi saturation resistance fitting parameter" *) parameter real rq = 0.0;
   (* desc = "Quasi saturation voltage fitting parameter" *) parameter real vq = 0.0;
   (* desc = "Conductance multiplier in triode region" *) parameter real mtriode = 1.0;
@@ -270,7 +269,6 @@ module sp_vdmos(d, g, s, t, tc);
   integer collapse_qp_int = 0;
 
   // Model fields
-  integer VDMOStype = 0;
   real VDMOStnom = 0;
   real VDMOStransconductance = 0;
   real VDMOSoxideCapFactor = 0;
@@ -282,8 +280,8 @@ module sp_vdmos(d, g, s, t, tc);
   real VDMOSmu = 0;
   real VDMOSrth_ext = 0;
   integer VDMOSqsGiven = 0;
+  integer VDMOStype = 0;
   integer VDMOStnomGiven = 0;
-  integer VDMOStypeGiven = 0;
 
   // States
   real VDMOSvgs = 0;
@@ -777,7 +775,6 @@ module sp_vdmos(d, g, s, t, tc);
 
     // Model field assignments
     VDMOStype = type;
-    VDMOStypeGiven = 1;
     if ($param_given(vto)) begin
       VDMOSvth0 = vto;
     end
@@ -787,12 +784,6 @@ module sp_vdmos(d, g, s, t, tc);
     if ($param_given(tnom)) begin
       VDMOStnom = tnom+273.15;
       VDMOStnomGiven = 1;
-    end
-    if ($param_given(vdmos)) begin
-      if (vdmos) begin
-        VDMOStype = 1;
-        VDMOStypeGiven = 1;
-      end
     end
     if ($param_given(mu)) begin
       VDMOSmu = mu;
@@ -817,9 +808,6 @@ module sp_vdmos(d, g, s, t, tc);
     lc_gmin = $simparam("gmin", 1e-12);
 
     // Tag: setup, function: VDMOSsetup
-    if (!VDMOStypeGiven) begin
-      VDMOStype = 1;
-    end
     if (!$param_given(kp)) begin
       VDMOStransconductance = 15+5*VDMOStype;
     end
