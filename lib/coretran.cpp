@@ -1599,6 +1599,14 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
 
         bool accept;
         double hkNew;
+        // Can we compute LTE?
+        // - need enough points in history
+        // - if we have discontinuity it must be in derivatives above order+1
+        auto computeLte = (
+            pointsSinceLastDiscontinuity>=predictorCoeffs.minimalPredictorHistory() &&
+            (discontinuity<0 || discontinuity>order+1)
+        );
+
         // Upper limit for extending the timestep to reach a close break point
         // LTE timestep limit if available, otherwise hkNew (no extension)
         double hkUpper;
@@ -1615,7 +1623,7 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
                 Simulator::out() << errors.format() << "\n";
                 Simulator::dbg() << "  Solver failed, will reject point.\n";
             }
-        } else if (!havePredictor) {
+        } else if (!computeLte) {
             // Cannot use LTE timestep control, not even with order=1, 
             // because there are not enough points in the history for predictor. 
             // Accept timestep, use the same timestep again. 
@@ -1934,6 +1942,10 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             nPoints++; 
             
             // If we are accepting a point at a discontinuty
+            // TODO: make this smarter. No need to reset always. 
+            // Sometimes can just make sure newOrder<=discontinuity-2. 
+            // Need discontinuity history to find out how many usable points we have
+            // for given integration order. 
             if (discontinuity>=0) {
                 if (debug>1) {
                     ss.str(""); ss << tSolve;
