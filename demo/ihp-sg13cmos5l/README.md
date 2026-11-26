@@ -2,7 +2,7 @@
 
 SG13CMOS5L is SG13G2's little cousin. When you clone the development branch of the PDK you also get SG13CMOS5L. See [../ihp-sg13g2/README.md](../ihp-sg13g2/README.md) for details. 
 
-SG13CMOS5L uses some of the Verilog-A models compiled for SG13G2. Convert SG13G2 first (see [../ihp-sg13g2/README.md](../ihp-sg13g2/README.md)), then convert SG13CMOS5L. 
+SG13CMOS5L uses some of the Verilog-A models compiled for SG13G2. Convert SG13G2 first (see [../ihp-sg13g2/README.md](../ihp-sg13g2/README.md)), then convert SG13CMOS5L. When converting SG13G2 make sure the `PDK` environmental variable is either not set or set to `ihp-sg13g2`. Otherwise the SG13G2 converter processes SG13CMOS5L and the Verilog-A models needed by SG13CMOS5L are not compiled. 
 
 Set environmental variables
 * `PDK_ROOT` to the directory where you downloaded the PDK (e.g. `/home/myname/IHP-Open-PDK`) and

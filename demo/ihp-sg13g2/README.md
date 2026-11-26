@@ -14,10 +14,10 @@ Update submodules
 git submodule update --init --recursive
 ```
 
-If conversion fails or the converted PDK does not work, you can try again with commit e8fba183eb8f40bbbb7319eecab7d68d040da51d from the development branch by typing (immediately after clone)
+If conversion fails or the converted PDK does not work, you can try again with commit 9d176060ef286c6d5c331a1f719960a5cba3136a from the development branch by typing (immediately after clone)
 ```
 cd IHP-Open-PDK
-git checkout e8fba183eb8f40bbbb7319eecab7d68d040da51d
+git checkout 9d176060ef286c6d5c331a1f719960a5cba3136a
 git submodule update --init --recursive
 ```
 

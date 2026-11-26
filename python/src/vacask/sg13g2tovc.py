@@ -1,5 +1,5 @@
 # Convert IHP PDK for sg13g2 to VACASK format
-# For now it does nnot handle the mismatch models, stay tuned. 
+# Handles nominal, corner, statistical, and mismatch models.
 
 # Environmental variables
 # PDK_ROOT .. directory created by cloning the PDK 
@@ -24,26 +24,34 @@ tech_files = [
     ( "cornerCAP.lib", 0, 0 ),  
     ( "cornerDIO.lib", 0, 0 ),  
     ( "cornerHBT.lib", 0, 0 ), 
-    ( "cornerMOShv.lib", 0, 0 ), 
+    ( "cornerMOSCAP.lib", 0, 0 ),
+    ( "cornerMOShv.lib", 0, 0 ),
     ( "cornerMOSlv.lib", 0, 0 ), 
     ( "cornerRES.lib", 0, 0 ), 
     
     ( "diodes.lib", 1, None ), 
     
-    ( "resistors_mod.lib", 1, None ), 
-    ( "resistors_mod_mismatch.lib", 1, None ), 
+    ( "resistors_mod.lib", 1, None ),
+    # resistors_mod_mismatch.lib merged into resistors_mod.lib
     ( "resistors_stat.lib", 1, None ), 
     
     ( "sg13g2_bondpad.lib", 1, None ), 
     
-    ( "sg13g2_dschottky_nbl1_mod.lib", 1, None ), 
+    ( "sg13g2_dschottky_nbl1_mod.lib", 1, None ),
+    ( "sg13g2_dschottky_nbl1_stat.lib", 1, None ),
     
     ( "sg13g2_esd.lib", 1, None ), 
     
     ( "sg13g2_hbt_mod.lib", 1, None ),
     # sg13g2_hbt_mod_mismatch.lib merged into sg13g2_hbt_mod.lib
     ( "sg13g2_hbt_stat.lib", 1, None ),
-    
+
+    ( "sg13g2_moscap_mismatch.lib", 1, None ),
+    ( "sg13g2_moscap_mod.lib", 1, None ),
+    ( "sg13g2_moscap_mod_mismatch.lib", 1, None),
+    # "sg13g2_moscap_parm.lib", # flattened
+    ( "sg13g2_moscap_stat.lib", 1, None ),
+
     ( "sg13g2_moshv_mismatch.lib", 1, None ),  
     ( "sg13g2_moshv_mod.lib", 1, None ), 
     ( "sg13g2_moshv_mod_mismatch.lib", 1, None), 
@@ -134,21 +142,26 @@ def patch_analog(line):
     return line.replace("format=", "spectre_format=")
 
 patches = {
-    # A bug in Ngspice sg13g2_esd.lib
-    "sg13g2_esd.lib": [
+    # Default feed=double (global) makes feed a dependent, non-overridable parameter in VACASK
+    "cap_cmomi.lib": [
         (
-            ".MODEL diodevss_mod D (tnom = 27 level = 1 is=9.017E-019 rs=200   n=1.03 isr=3.776E-015   ikf=0.0001754 cj0=9.42E-016  m=0.3012  vj=0.6684 bv=11.28 ibv=1E-009 8 nbv=1.324   eg=1.17 xti=3  )", 
-            ".MODEL diodevss_mod D (tnom = 27 level = 1 is=9.017E-019 rs=200   n=1.03 isr=3.776E-015   ikf=0.0001754 cj0=9.42E-016  m=0.3012  vj=0.6684 bv=11.28 ibv=1E-009 nbv=1.324   eg=1.17 xti=3  )"
-        ), 
-    ],
-    # A bug in sg13g2_svaricaphv_mod.lib
-    "sg13g2_svaricaphv_mod.lib": [
-        (
-            "+ stuac 40", 
-            "+ stuac=40"
+            ".subckt cap_cmomi PLUS MINUS w=5e-6 l=5e-6 mmin=1 mmax=5 feed=double subblock=0 mm_ok=1",
+            ".subckt cap_cmomi PLUS MINUS w=5e-6 l=5e-6 mmin=1 mmax=5 feed=2 subblock=0 mm_ok=1"
         )
     ],
     # Remove global SWSOA parameter
+    "sg13g2_moscap_mod.lib": [
+        (
+            ".param SWSOA = 0",
+            ""
+        )
+    ],
+    "sg13g2_moscap_mod_mismatch.lib": [
+        (
+            ".param SWSOA = 0",
+            ""
+        )
+    ],
     "sg13g2_moshv_mod.lib": [
         (
             ".param SWSOA = 0", 
@@ -213,10 +226,12 @@ va_patches = {
 
 included_va_files = [
     # file                                     options
-    ( "r3_cmc/r3_cmc.va",     [ "-D__NGSPICE" ] ), 
-    ( "psp103/psp103.va",     [ "-D__NGSPICE" ] ), 
-    ( "psp103/psp103_nqs.va", [ "-D__NGSPICE" ] ), 
-    ( "mosvar/mosvar.va",     [ "-D__NGSPICE" ] ), 
+    ( "r3_cmc/r3_cmc.va",       [ "-D__NGSPICE__" ] ),
+    ( "psp103/psp103.va",       [ "-D__NGSPICE__" ] ),
+    ( "psp103/psp103_nqs.va",   [ "-D__NGSPICE__" ] ),
+    ( "mosvar/mosvar.va",       [ "-D__NGSPICE__" ] ),
+    ( "cap_cmomi/cap_cmomi.va", [ "-D__NGSPICE__" ] ),
+    ( "cap_cmomf/cap_cmomf.va", [ "-D__NGSPICE__" ] ),
 ]
 
 if __name__=="__main__":
