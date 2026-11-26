@@ -1,5 +1,5 @@
 # Convert IHP PDK for sg13cmos5l to VACASK format
-# For now it does nnot handle the mismatch models, stay tuned. 
+# Handles nominal, corner, statistical, and mismatch models.
 
 # Environmental variables
 # PDK_ROOT .. directory created by cloning the parent PDK (ihp-sg13g2) 
@@ -17,7 +17,8 @@ tech_dest_dir = "../../vacask/models"
 
 tech_files = [
     # file  read&process depth  output depth  destination (relative path)
-    ( "cap_cmomi.lib", 0, 0 ),  
+    ( "cap_cmomf.lib", 0, 0 ),
+    ( "cap_cmomi.lib", 0, 0 ),
     
     ( "cornerCAP.lib", 0, 0 ),  
     ( "cornerDIO.lib", 0, 0 ),  
@@ -29,8 +30,8 @@ tech_files = [
     
     ( "diodes.lib", 1, None ), 
     
-    ( "resistors_mod.lib", 1, None ), 
-    ( "resistors_mod_mismatch.lib", 1, None ), 
+    ( "resistors_mod.lib", 1, None ),
+    # resistors_mod_mismatch.lib merged into resistors_mod.lib
     ( "resistors_stat.lib", 1, None ), 
 
     ( "sg13cmos5l_pnpMPA_mod.lib", 1, None ), 
@@ -136,21 +137,19 @@ def patch_analog(line):
     return line.replace("format=", "spectre_format=")
 
 patches = {
-    # A bug in Ngspice sg13g2_esd.lib
-    "sg13g2_esd.lib": [
+    # Remove global SWSOA parameter
+    "sg13g2_moscap_mod.lib": [
         (
-            ".MODEL diodevss_mod D (tnom = 27 level = 1 is=9.017E-019 rs=200   n=1.03 isr=3.776E-015   ikf=0.0001754 cj0=9.42E-016  m=0.3012  vj=0.6684 bv=11.28 ibv=1E-009 8 nbv=1.324   eg=1.17 xti=3  )", 
-            ".MODEL diodevss_mod D (tnom = 27 level = 1 is=9.017E-019 rs=200   n=1.03 isr=3.776E-015   ikf=0.0001754 cj0=9.42E-016  m=0.3012  vj=0.6684 bv=11.28 ibv=1E-009 nbv=1.324   eg=1.17 xti=3  )"
-        ), 
-    ],
-    # A bug in sg13g2_svaricaphv_mod.lib
-    "sg13g2_svaricaphv_mod.lib": [
-        (
-            "+ stuac 40", 
-            "+ stuac=40"
+            ".param SWSOA = 0",
+            ""
         )
     ],
-    # Remove global SWSOA parameter
+    "sg13g2_moscap_mod_mismatch.lib": [
+        (
+            ".param SWSOA = 0",
+            ""
+        )
+    ],
     "sg13g2_moshv_mod.lib": [
         (
             ".param SWSOA = 0", 
@@ -175,6 +174,7 @@ patches = {
             ""
         )
     ], 
+    # Default feed=double (global) makes feed a dependent, non-overridable parameter in VACASK
     "cap_cmomi.lib": [
         (
             ".subckt cap_cmomi PLUS MINUS w=5e-6 l=5e-6 mmin=1 mmax=4 feed=double subblock=0 mm_ok=1", 
@@ -196,8 +196,7 @@ remove_model_params_update = {
 }
 
 subckt_multiplier_update = {
-    "cap_cmim": [ "m", True ], 
-    "cap_rfcmim": [ "m", True ], 
+    "pnpmpa": [ "m", True ],
 }
 
 va_patches = {
@@ -221,7 +220,8 @@ va_patches = {
 
 included_va_files = [
     # file                                     options
-    ( "cap_cmomi/cap_cmomi.va",     [ "-D__NGSPICE" ] ), 
+    ( "cap_cmomi/cap_cmomi.va", [ "-D__NGSPICE__" ] ),
+    ( "cap_cmomf/cap_cmomf.va", [ "-D__NGSPICE__" ] ),
 ]
 
 osdi_symlinks = [
@@ -276,6 +276,8 @@ if __name__=="__main__":
     # Go through tech files and convert
     osdi_files = set()
     dflmods = set()
+    patches_used = set()
+    subckts_seen = set()
     print("Converting technology files and standard cells")
     for tech_file in tech_files:
         if len(tech_file)==4:
@@ -299,11 +301,13 @@ if __name__=="__main__":
         cfg["family_map"].update(family_map_update)
         cfg["remove_model_params"].update(remove_model_params_update)
         cfg["subckt_multiplier"].update(subckt_multiplier_update)
-        cfg["signature"] = "// Converted from IHP SG13G2 PDK for Ngspice\n"
+        cfg["signature"] = "// Converted from IHP SG13CMOS5L PDK for Ngspice\n"
 
         cvt = Converter(cfg, indent=4, debug=1)
         cvt.convert(file, destpath)
-        
+        patches_used |= cvt.data["patches_used"]
+        subckts_seen |= set(cvt.data["subckts"])
+
         # OSDI files based on defined and used models
         for mname, in_sub in cvt.data["model_usage"]:
             if (None, in_sub) in cvt.data["models"]:
@@ -328,7 +332,15 @@ if __name__=="__main__":
             osdi_file, module = cvt.cfg["default_models"][mt]
             osdi_files.add(osdi_file)
             dflmods.add((mt, module))
-    
+
+    # Report unused configuration entries
+    for pf in patches:
+        if pf not in patches_used:
+            print("Warning: patch for '"+pf+"' matched no file")
+    for sn in subckt_multiplier_update:
+        if sn.lower() not in subckts_seen:
+            print("Warning: subckt_multiplier entry '"+sn+"' matched no subcircuit")
+
     # Create .vacaskrc.toml
     print("Creating sample .vacaskrc.toml")
     vacask_cfg="""# VACASK configuration file 

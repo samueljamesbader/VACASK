@@ -202,7 +202,8 @@ remove_model_params_update = {
 
 subckt_multiplier_update = {
     "cap_cmim": [ "m", True ], 
-    "cap_rfcmim": [ "m", True ], 
+    "cap_rfcmim": [ "m", True ],
+    "pnpmpa": [ "m", True ],
 }
 
 va_patches = {
@@ -279,6 +280,8 @@ if __name__=="__main__":
     # Go through tech files and convert
     osdi_files = set()
     dflmods = set()
+    patches_used = set()
+    subckts_seen = set()
     print("Converting technology files and standard cells")
     for tech_file in tech_files:
         if len(tech_file)==4:
@@ -306,7 +309,9 @@ if __name__=="__main__":
 
         cvt = Converter(cfg, indent=4, debug=1)
         cvt.convert(file, destpath)
-        
+        patches_used |= cvt.data["patches_used"]
+        subckts_seen |= set(cvt.data["subckts"])
+
         # OSDI files based on defined and used models
         for mname, in_sub in cvt.data["model_usage"]:
             if (None, in_sub) in cvt.data["models"]:
@@ -331,7 +336,15 @@ if __name__=="__main__":
             osdi_file, module = cvt.cfg["default_models"][mt]
             osdi_files.add(osdi_file)
             dflmods.add((mt, module))
-    
+
+    # Report unused configuration entries
+    for pf in patches:
+        if pf not in patches_used:
+            print("Warning: patch for '"+pf+"' matched no file")
+    for sn in subckt_multiplier_update:
+        if sn.lower() not in subckts_seen:
+            print("Warning: subckt_multiplier entry '"+sn+"' matched no subcircuit")
+
     # Create .vacaskrc.toml
     print("Creating sample .vacaskrc.toml")
     vacask_cfg="""# VACASK configuration file 
