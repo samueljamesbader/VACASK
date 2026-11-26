@@ -199,23 +199,8 @@ subckt_multiplier_update = {
     "pnpmpa": [ "m", True ],
 }
 
+# r3_cmc is patched and compiled by the SG13G2 converter (symlinked here)
 va_patches = {
-    "r3_cmc/r3_cmc.va": [
-        (
-            "if (abs(Irb/weff_um)>jmax) begin", 
-            "`ifdef SOA_CHECK\n        if (abs(Irb/weff_um)>jmax) begin"
-        ), 
-        (
-            """if (abs(Vc2)>vmax) begin
-            $warning("WARNING: V(i2,c) voltage is greater than specified by vmax");
-        end""", 
-            """if (abs(Vc2)>vmax) begin
-            $warning("WARNING: V(i2,c) voltage is greater than specified by vmax");
-        end
-        `endif"""
-        )
-
-    ]
 }
 
 included_va_files = [
@@ -451,6 +436,9 @@ module_path_prefix = [ "$(PDK_ROOT)/$(PDK)/libs.tech/vacask/osdi" ]
     # Compile modules
     d = os.path.join(pdkroot, pdk, "libs.tech", "verilog-a")
     lead_path = os.path.normpath(mdir)
+    for fi in va_patches:
+        if fi not in [ f for f, _ in included_va_files ]:
+            print("Warning: Verilog-A patch for '"+fi+"' matched no compiled file")
     for fi, extra_opts in included_va_files:
         f = os.path.join(d, fi)
         fbase = f
@@ -467,6 +455,8 @@ module_path_prefix = [ "$(PDK_ROOT)/$(PDK)/libs.tech/vacask/osdi" ]
             # Apply patches
             for patch in va_patches[fi]:
                 olds, news = patch
+                if olds not in content:
+                    print("Warning: Verilog-A patch for '"+fi+"' matched nothing: "+olds.splitlines()[0])
                 content = content.replace(olds, news)
 
             # Write

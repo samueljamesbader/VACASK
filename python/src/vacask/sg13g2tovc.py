@@ -454,6 +454,9 @@ module_path_prefix = [ "$(PDK_ROOT)/$(PDK)/libs.tech/vacask/osdi" ]
     # Compile modules
     d = os.path.join(pdkroot, pdk, "libs.tech", "verilog-a")
     lead_path = os.path.normpath(mdir)
+    for fi in va_patches:
+        if fi not in [ f for f, _ in included_va_files ]:
+            print("Warning: Verilog-A patch for '"+fi+"' matched no compiled file")
     for fi, extra_opts in included_va_files:
         f = os.path.join(d, fi)
         fbase = f
@@ -470,6 +473,8 @@ module_path_prefix = [ "$(PDK_ROOT)/$(PDK)/libs.tech/vacask/osdi" ]
             # Apply patches
             for patch in va_patches[fi]:
                 olds, news = patch
+                if olds not in content:
+                    print("Warning: Verilog-A patch for '"+fi+"' matched nothing: "+olds.splitlines()[0])
                 content = content.replace(olds, news)
 
             # Write
