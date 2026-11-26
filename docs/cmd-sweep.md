@@ -32,6 +32,7 @@ Specify the range with one of these forms:
 ```text
 sweep s instance="vgs" parameter="dc" from=0 to=3 step=0.5
 ```
+Values are `from`, `from+step`, `from+2*step`, ... up to `to`. If `to` is an integer number of steps away from `from` it is included as the last value (up to a small rounding tolerance), otherwise the sweep stops at the last value before `to`. The step must have the same sign as `to-from`.
 
 **Linear (fixed number of intervals):**
 ```text

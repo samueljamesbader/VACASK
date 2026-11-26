@@ -3,6 +3,8 @@
 #include "introspection.h"
 #include "devbase.h"
 #include <cmath>
+#include <algorithm>
+#include <limits>
 
 namespace NAMESPACE {
 
@@ -46,6 +48,11 @@ bool ScalarSweep::setupSteppedSweep(Real from_, Real to_, Real step_, ErrorConsu
     from = from_;
     to = to_;
     step = step_;
+    endsAtTo = false;
+
+    // Endpoint tolerance: 8 ulp of the largest magnitude involved
+    Real scale = std::max({std::abs(from), std::abs(to), std::abs(to-from)});
+    Real tol = 8*(std::nextafter(scale, std::numeric_limits<Real>::infinity()) - scale);
 
     if (from<=to && step>0) {
         // Increasing
@@ -59,8 +66,9 @@ bool ScalarSweep::setupSteppedSweep(Real from_, Real to_, Real step_, ErrorConsu
         if (end<=0) {
             end = 1;
         }
-        if (end<std::numeric_limits<Int>::max() && from+end*step <= to) {
+        if (end<std::numeric_limits<Int>::max() && from+end*step <= to+tol) {
             end += 1;
+            endsAtTo = true;
         }
     } else if (from>to && step<0) {
         // Decreasing
@@ -74,8 +82,9 @@ bool ScalarSweep::setupSteppedSweep(Real from_, Real to_, Real step_, ErrorConsu
         if (end<=0) {
             end = 1;
         }
-        if (end<std::numeric_limits<Int>::max() && from+end*step >= to) {
+        if (end<std::numeric_limits<Int>::max() && from+end*step >= to-tol) {
             end += 1;
+            endsAtTo = true;
         }
     } else {
         // Error
@@ -148,7 +157,11 @@ bool ScalarSweep::setupLogSweep(Real from_, Real to_, Real factor_, Int pointsPe
 bool ScalarSweep::compute(Value& v, ErrorConsumer& errors) const {
     switch (sweepType) {
         case SweepType::Stepped:
-            v = from + step*at_;
+            if (endsAtTo && at_==end-1) {
+                v = to;
+            } else {
+                v = from + step*at_;
+            }
             return true;
         case SweepType::Value: {
             Status st;

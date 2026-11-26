@@ -291,6 +291,7 @@ protected:
 
     // For stepped sweep
     Real step;
+    bool endsAtTo {false};  // last point included within tolerance, report it as 'to'
 
     // For value sweep
     const Value* vals;
