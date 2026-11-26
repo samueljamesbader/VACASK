@@ -149,14 +149,20 @@ class FileLoaderMixin:
         # Check if it needs patching
         for patchfile, pl in self.cfg.get("patch", {}).items():
             if fp.endswith(patchfile):
+                self.data["patches_used"].add(patchfile)
                 # Do the patching
                 nlines = []
+                used = set()
                 for line in lines:
                     for porig, pchange in pl:
                         if line.startswith(porig):
                             line = pchange
+                            used.add(porig)
                     nlines.append(line)
                 lines = nlines
+                for porig, _ in pl:
+                    if porig not in used:
+                        print("Warning: patch for '"+patchfile+"' matched no line: "+porig)
         
         # Extract title
         if depth==0:

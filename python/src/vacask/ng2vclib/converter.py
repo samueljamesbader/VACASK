@@ -52,12 +52,17 @@ class Converter(
       * osdi file name
       * module name
     * default_model_prefix .. prefix for default model names
-    * as_toplevel .. treat input file as toiplevel netlist. Possible values 
+    * as_toplevel .. treat input file as toplevel netlist. Possible values
       * auto .. detect automatically based on .end
-      * no .. treat as toplevel
-      * yes .. do not treat as toplevel
-    * all_models .. if True writes all models to the output, 
-      otherwise ony used models are written
+      * yes .. treat as toplevel
+      * no .. do not treat as toplevel
+    * all_models .. if True writes all models to the output,
+      otherwise only used models are written
+    * subckt_multiplier .. maps subcircuit names (case-insensitive) to
+      pairs of the form (multiplier name, graft flag). If graft flag is
+      True the multiplier parameter (default 1) is added to the subcircuit
+      definition. The multiplier is passed to instances inside the subcircuit
+      as $mfactor.
     * original_case_subckt .. True if you want to keep the original case of 
       subcircuit definition names 
     * original_case_model .. True if you want to keep the original case of 
@@ -73,8 +78,9 @@ class Converter(
     * patch .. a dictionary of patches with file name for key. Files are 
       matched to this key with the last part of their name. 
       Values are lists of pairs of the form (old, new). If the old string is 
-      found in the beginning of a line the whole line is replaced with the 
-      new string. 
+      found in the beginning of a line the whole line is replaced with the
+      new string. A warning is printed for each old string that matches
+      no line of the file.
     * columns .. number of columns per line
     
     The data member dictionary holds the following keys:
@@ -100,6 +106,7 @@ class Converter(
       and values that are tuples holding
       * terminals .. list of terminals
       * parameters .. list of (name, value) pairs for parameters
+    * patches_used .. set of patch keys that matched a file
     * is_toplevel .. True if input file is a toplevel netlist
     """
     def __init__(self, cfg=None, indent=4, debug=0):
@@ -107,13 +114,16 @@ class Converter(
         if cfg is None:
           cfg = dfl.default_config()
         self.cfg = cfg
+        # Deck is lowercased, so are the lookup keys
+        cfg["subckt_multiplier"] = { k.lower(): v for k, v in cfg["subckt_multiplier"].items() }
         self.data = {
             "control": [], 
             "models": {}, 
             "subckts": {}, 
             "model_usage": {}, 
             "default_models_needed": set(), 
-            "osdi_loads": set(), 
+            "osdi_loads": set(),
+            "patches_used": set(),
         }
         self.dbgindent = indent
         self.debug = debug

@@ -107,6 +107,7 @@ def default_config():
         # multiplier in definition of a subcircuit
         "subckt_multiplier": {
             # "subckt_name": [ "multiplier_name", graft_flag ]
+            # subckt_name is case-insensitive
         },
         "default_model_prefix": "defmod_", 
         "as_toplevel": "auto", 
