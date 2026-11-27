@@ -39,8 +39,8 @@ typedef struct DeviceRequests {
 } Requests;
 
 // EvalSetup data that must be stored per thread
-// Aligned so that per-thread slots in a vector do not share cache lines
-typedef struct alignas(falseSharingAlignment) EvalSetupThreadData {
+// Not over-aligned: GCC<15 ignores over-alignment of coroutine frame locals (PR104177)
+typedef struct EvalSetupThreadData {
     // Return information on what happened during evaluation
     // Verilog-A abort/finish/stop
     struct DeviceRequests requests;
@@ -128,6 +128,9 @@ typedef struct alignas(falseSharingAlignment) EvalSetupThreadData {
     };
 } EvalSetupThreadData;
 
+// Per-thread slot, aligned so that slots in a vector do not share cache lines
+struct alignas(falseSharingAlignment) EvalSetupThreadSlot : EvalSetupThreadData {};
+
 typedef struct EvalSetup {
     // {} for default initialization
     // State and solution repository
@@ -205,7 +208,7 @@ typedef struct EvalSetup {
     EvalSetupThreadData data;
 
     // Evaluation data, one structure per thread
-    std::vector<EvalSetupThreadData> threadDataStruct;
+    std::vector<EvalSetupThreadSlot> threadDataStruct;
 
     // Flags indicating which thread structures were touched
     // Not std::vector<bool>: it packs bits, so concurrent writes from different threads race on the same word
