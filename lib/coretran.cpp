@@ -1552,6 +1552,11 @@ CoreCoroutine TranCore::coroutine(bool continuePrevious, ErrorConsumer& errors) 
             // and plain solution in ordinary transient analysis. 
             auto& unfilteredSolution = (computeNoiseContribution) ? noiselessSolution : solution.vector();
             for(decltype(n) i=1; i<=n; i++) {
+                // Skip algebraic unknowns (not in reactive residual), they may legally jump
+                if (!circuit.unknownInReactiveResidual(i)) {
+                    continue;
+                }
+
                 // Get unknown nature index
                 auto ndx = commons.unknown_natureIndex[i];
 

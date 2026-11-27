@@ -139,10 +139,11 @@ END_ERRORCLASS(CircuitIllegalDeviceFeatures);
 //      ---- Enter here when sparsity pattern changes
 //          At this point indices of unknowns corresponding to nodes are known, 
 //          but the sparsity map and the states vector are not populated yet. 
-//    10.1) Clear SparsityMap 
-//          Create Jacobian entries and state vector entries by calling 
+//    10.1) Clear SparsityMap and unknownUsedInReactiveResidual flags
+//          Create Jacobian entries and state vector entries by calling
 //          Device::populateStructures() ... calls Instance::populateStructures() ...
 //          calls Circuit::createJacobianEntry() and Circuit::allocateStates()
+//          A reactive entry marks its column's unknown in unknownUsedInReactiveResidual
 //    10.2) Create diagonal entries by calling Circuit::createJacobianEntry()
 //  11) Circuit::enumerateSystem()
 //    11.1) Calls SparsityMap::enumerate() to assign indices in sparse Jacobian vector
@@ -396,6 +397,8 @@ public:
     bool isGlobalNode(Id node) const;
     // Representative node corresponding to unknown
     Node* reprNode(UnknownIndex u) const { return unknownToReprNode[u]; };
+    // Unknown appears in a reactive Jacobian entry (valid after buildSparsityAndStates())
+    bool unknownInReactiveResidual(UnknownIndex u) const { return unknownUsedInReactiveResidual[u]; };
     // Add global node (does not create a node, just marks the node name as global)
     bool addGlobal(Id name, Status& s=Status::ignore);
     // Create ground node, there can be multiple ground nodes, all corresponding to the same variable (0)
@@ -610,7 +613,11 @@ private:
     // Mapping from unknown to representative node
     std::vector<Node*> unknownToReprNode;
 
-    // Flags indicatin if an equation has 0, 1, or 2+ residual contributions
+    // Flags indicating an unknown is used in a reactive contribution
+    // (column has a reactive Jacobian entry outside the ground row)
+    std::vector<uint8_t> unknownUsedInReactiveResidual;
+
+    // Flags indicating if an equation has 0, 1, or 2+ residual contributions
     std::vector<uint8_t> resistiveResidualContribCount;
     std::vector<uint8_t> reactiveResidualContribCount;
 

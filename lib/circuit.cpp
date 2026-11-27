@@ -1166,6 +1166,11 @@ std::tuple<bool, bool> Circuit::createJacobianEntry(Node* ne, Node* nu, EntryFla
         return std::make_tuple(false, true);
     }
 
+    // Mark unknown as used in reactive residual
+    if ((f & EntryFlags::Reactive) != 0) {
+        unknownUsedInReactiveResidual[u] = 1;
+    }
+
     // Create entry
     auto [newEntry, ok] = sparsityMap_.insert(e, u, f);
     if (!ok) {
@@ -1350,6 +1355,9 @@ bool Circuit::mapUnknowns(Status& s) {
 bool Circuit::buildSparsityAndStates(Status& s) {
     // Clear sparsity map
     sparsityMap_.clear();
+
+    // Clear flags marking unknowns used in reactive residual
+    unknownUsedInReactiveResidual.assign(unknownCountExcludingGround+1, 0);
 
     // Create Jacobian entries, allocate state vector slots
     statesCount_ = 0;

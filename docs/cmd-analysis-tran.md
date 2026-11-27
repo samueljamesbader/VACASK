@@ -14,7 +14,7 @@ The circuit equations are
 
 $$f(x(t)) + \frac{d}{dt} q(x(t)) = 0$$
 
-where $f$ is the resistive residual and $q$ is the reactive residual. At each timestep the integrator approximates the time derivative and reduces the problem to a nonlinear algebraic system, which is solved with Newton-Raphson iteration. The timestep is adapted based on a local truncation error (LTE) estimate.
+where $f$ is the resistive residual and $q$ is the reactive residual. At each timestep the integrator approximates the time derivative and reduces the problem to a nonlinear algebraic system, which is solved with Newton-Raphson iteration. The timestep is adapted based on a local truncation error (LTE) estimate. The LTE is checked only for unknowns that appear in $q$. Algebraic unknowns, such as voltage source currents and nodes connected only to resistive elements, do not limit the timestep. In a purely resistive circuit the timestep is limited only by `maxstep`, breakpoints, `tran_minpts`, and `tran_ffmax`.
 
 ### Initial conditions
 
