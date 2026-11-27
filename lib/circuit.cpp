@@ -693,13 +693,25 @@ bool Circuit::buildEntityLists(Status& s) {
     for(auto& it : devices) {
         it.get()->clearModelList();
     }
+    // Name order: map order depends on Id numbering and would change eval/load roundoff
+    struct CstrLess nameLess;
+    std::vector<std::pair<const char*, Model*>> modelOrder;
+    modelOrder.reserve(modelMap.size());
     for(auto& it : modelMap) {
-        auto modelPtr = it.second.get();
+        modelOrder.emplace_back(it.first.c_str(), it.second.get());
+    }
+    std::sort(modelOrder.begin(), modelOrder.end(), [&](auto& a, auto& b) { return nameLess(a.first, b.first); });
+    for(auto& [name, modelPtr] : modelOrder) {
         modelPtr->clearInstanceList();
         modelPtr->device()->addModel(modelPtr);
     }
+    std::vector<std::pair<const char*, Instance*>> instanceOrder;
+    instanceOrder.reserve(instanceMap.size());
     for(auto& it : instanceMap) {
-        auto instPtr = it.second.get();
+        instanceOrder.emplace_back(it.first.c_str(), it.second.get());
+    }
+    std::sort(instanceOrder.begin(), instanceOrder.end(), [&](auto& a, auto& b) { return nameLess(a.first, b.first); });
+    for(auto& [name, instPtr] : instanceOrder) {
         instPtr->model()->addInstance(instPtr);
     }
     return true;
