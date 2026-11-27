@@ -3,6 +3,6 @@ Running analysis 'tran0'.
   Discontinuity reached at t=1.200000000000000e-03, setting order to 1.
 Running analysis 'tran1'.
   Discontinuity reached at t=2.500000000000000e-06, setting order to 1.
-  Discontinuity reached at t=5.036386819225970e-04, setting order to 1.
-  Discontinuity reached at t=1.000972656960025e-03, setting order to 1.
+  Discontinuity reached at t=5.063593350657855e-04, setting order to 1.
+  Discontinuity reached at t=1.001601349124677e-03, setting order to 1.
   Discontinuity reached at t=1.200000000000000e-03, setting order to 1.
