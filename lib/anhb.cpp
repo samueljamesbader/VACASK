@@ -44,7 +44,6 @@ bool HB::resolveSave(const PTSave& save, bool verify, ErrorConsumer& errors) {
     static const auto idFull = Id("full");
     static const auto idV = Id("v");
     static const auto idI = Id("i");
-    static const auto idP = Id("p");
 
     // When verification is not required, save-resolution errors are not fatal.
     ErrorConsumer sink;

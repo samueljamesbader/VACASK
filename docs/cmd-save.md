@@ -27,7 +27,7 @@ save i(v1)
 
 There are many different directives available. Refer to the sections on individual analyses for details. 
 
-Save directives accept hierarchical names (see [Defining a Subcircuit](cir-subckt.md)), just make sure jue put them in single quotes since `:` is not a valid character in identifiers, unless they are quoted:
+Save directives accept hierarchical names (see [Defining a Subcircuit](cir-subckt.md)), just make sure to put them in single quotes since `:` is not a valid character in identifiers, unless they are quoted:
 
 ```text
 save v('x1:out')
@@ -51,4 +51,4 @@ Removes all accumulated save directives. Subsequent analyses revert to their def
 
 ## Analysis-specific directives
 
-Each analysis type recognizes its own set of save directives. Directives not recognized by an analysis are silently ignored unless the `strictsave` option is set. See the individual analysis sections for the full list of supported directives.
+Each analysis type recognizes its own set of save directives. Directives not recognized by an analysis are silently ignored, so one set of saves can serve several analysis types. The `strictsave` option (see [Output Options](cmd-options-output.md)) only controls what happens when a recognized directive cannot be bound (e.g. a nonexistent node or instance). See the individual analysis sections for the full list of supported directives.

@@ -179,7 +179,6 @@ std::tuple<bool, bool> HBSmallSignal<CoreClass, DataMixin>::resolveHbSave(const 
     static const auto idHbFull = Id("hbfull");
     static const auto idV = Id("v");
     static const auto idI = Id("i");
-    static const auto idP = Id("p");
 
     // When verification is not required, save-resolution errors are not fatal
     // and must not reach the caller's error consumer.
