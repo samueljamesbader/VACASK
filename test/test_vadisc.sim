@@ -19,11 +19,16 @@ Signalling discontinuities with $discontinuity
 // $discontinuity(0) if parameter disc is 1.
 //
 // The analysis is run twice, first with disc=0 and then with disc=1.
-// The tran_debug option prints "Discontinuity reached, setting order to 1."
-// at every accepted timepoint where the order is reset. With disc=1 this
-// happens also at every comparator transition.
+// With disc=1 the order is reset also at every comparator transition.
+// This changes the timestep sequence after the transition and with it the
+// positions of all later timepoints.
 //
-// The order reset messages are compared with the snapshot in test_vadisc.snap.
+// The test checks the timepoints at which the comparator output changes
+// (i.e. where $discontinuity is signalled when disc=1) in both analyses.
+// They are compared with reference values with a relative tolerance of
+// 1e-14 so that the test does not depend on rounding differences between
+// platforms. Setting tran_debug=2 prints "Discontinuity reached, setting
+// order to 1." at every accepted timepoint where the order is reset.
 
 ground 0
 
@@ -42,8 +47,6 @@ r1 (out cap) r r=1k
 c1 (cap 0) c c=1n
 
 control
-  options tran_debug=2
-
   analysis tran0 tran stop=1.2m step=10u maxstep=10u
 
   alter instance("x1") disc=1
@@ -84,6 +87,7 @@ embed "runme.py" <<<FILE
 from vacask.rawfile import rawread
 from vacask.runtest import *
 import numpy as np
+import sys
 
 # $discontinuity is only described by OSDI 0.5 modules
 skipUnlessOsdi(5, "comparator.osdi", "$discontinuity")
@@ -93,6 +97,29 @@ tran1 = rawread('tran1.raw').get()
 
 print("timepoints without $discontinuity:", len(tran0['time']))
 print("timepoints with $discontinuity:   ", len(tran1['time']))
+
+# Timepoints at which the comparator output changes
+def transitions(res):
+    t = res['time'].real
+    out = res['out'].real
+    return t[np.nonzero(np.diff(out))[0]+1]
+
+# Reference timepoints
+expected = {
+    'tran0': np.array([2.5e-06, 5.001530642657654e-04, 1.0027576225593382e-03]),
+    'tran1': np.array([2.5e-06, 5.063593350657854e-04, 1.0016013491246766e-03]),
+}
+
+tests = []
+for name, res in [('tran0', tran0), ('tran1', tran1)]:
+    t = transitions(res)
+    exact = expected[name]
+    status = len(t)==len(exact) and (relDiff(t, exact, 1e-20) < 1e-14).all()
+    tests.append(status)
+    print(name, "transitions at", t, "expected", exact, status)
+
+if isTest():
+    sys.exit(not all(tests))
 
 if not isTest():
     import matplotlib.pyplot as plt
