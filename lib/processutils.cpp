@@ -58,6 +58,22 @@ bool findProgram(const std::string& prog, std::string& pathToProg) {
     return false;
 }
 
+#ifdef SIMWINDOWS
+// Collapses \r\n line endings into \n. On Windows child processes (e.g. Python)
+// write CRLF to the pipe. The collected output is later written to a text-mode
+// stream which translates \n into \r\n again, resulting in \r\r\n.
+static void normalizeLineEndings(std::string& str) {
+    std::string::size_type j = 0;
+    for(std::string::size_type i=0; i<str.size(); i++) {
+        if (str[i]=='\r' && i+1<str.size() && str[i+1]=='\n') {
+            continue;
+        }
+        str[j++] = str[i];
+    }
+    str.resize(j);
+}
+#endif
+
 // TODO: replace this with something better
 std::tuple<bool, std::string, std::string> runProcess(
     const std::string& prog, const std::vector<std::string>& args, 
@@ -156,7 +172,12 @@ std::tuple<bool, std::string, std::string> runProcess(
             s.set(Status::Process, "Error running '"+prog+"', exit code="+std::to_string(c.exit_code())+".");
         }
 
-        return std::make_tuple(ok, out_str, err_str); 
+#ifdef SIMWINDOWS
+        normalizeLineEndings(out_str);
+        normalizeLineEndings(err_str);
+#endif
+
+        return std::make_tuple(ok, out_str, err_str);
     } else {
         boost::asio::io_context ios;
         bp2::process c(
