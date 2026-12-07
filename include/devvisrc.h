@@ -9,7 +9,7 @@
 
 namespace NAMESPACE {
 
-enum class IndependentSourceType : char { Dc, Sine, Pulse, Sffm, Exp, Pwl, Am, Fm };
+enum class IndependentSourceType : char { Dc, Sine, Pulse, Exp, Pwl, Am, Fm };
 
 struct DevSourceModelParams {
     DevSourceModelParams();

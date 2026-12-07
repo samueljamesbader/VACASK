@@ -98,7 +98,7 @@ include "<filename>":
         section<optional spaces>=: .. LIBSECTION
         spaces: skip
         //: eat up comment up to newline
-        /*: eat up comment up to end of comment
+        comment start: eat up comment up to end of comment
         everything else: unmatched error
     LINESTART
 
@@ -113,7 +113,7 @@ after INCEND we have
         newline: ..
         spaces: skip
         //: eat up comment up to newline
-        /*: eat up comment up to end of comment
+        comment start: eat up comment up to end of comment
         everything else: unmatched error
     SECLOOK
         <begin of line><optional spaces>section<optional spaces>: ..
@@ -127,7 +127,7 @@ after INCEND we have
         newline: => INC =>, switch to include file
         spaces: skip
         //: eat up comment up to newline
-        /*: eat up comment up to end of comment
+        comment start: eat up comment up to end of comment
         everything else: unmatched error
     LINESTART
 */

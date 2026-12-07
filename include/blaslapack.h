@@ -23,6 +23,17 @@
 // with reference BLAS/LAPACK (same sonames, names, signatures). Only
 // CMakeLists.txt changes, plus an explicit omp_set_num_threads() at startup
 // to cap its thread count.
+
+// A C-linkage function cannot return std::complex (a user-defined type), so
+// the DOUBLE COMPLEX result is declared with a plain aggregate. It has the
+// same layout and return ABI as std::complex<double>, and converts
+// implicitly at the call site.
+struct FortranComplex {
+    double real;
+    double imag;
+    operator NAMESPACE::Complex() const { return NAMESPACE::Complex(real, imag); }
+};
+
 extern "C" {
     // ---- BLAS ----
 
@@ -40,7 +51,7 @@ extern "C" {
     // Conjugated dot product: returns sum(conj(x_i) * y_i). Conjugates x (the first
     // vector), not y. Returned by value (see file header comment - not a hidden
     // pointer arg).
-    NAMESPACE::Complex zdotc_(const int* n, const NAMESPACE::Complex* x, const int* incx, const NAMESPACE::Complex* y, const int* incy);
+    FortranComplex zdotc_(const int* n, const NAMESPACE::Complex* x, const int* incx, const NAMESPACE::Complex* y, const int* incy);
 
     // y := alpha*x + y (n elements, strides incx/incy)
     void daxpy_(const int* n, const double* alpha, const double* x, const int* incx, double* y, const int* incy);

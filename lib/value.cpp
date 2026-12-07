@@ -15,6 +15,7 @@ std::string Value::typeCodeToName(Value::Type t) {
         case Type::RealVec: return "real vector";
         case Type::StringVec: return "string vector";
         case Type::ValueVec: return "value vector";
+        case Type::Value: return "value";
     }
     return "";
 }
@@ -112,6 +113,10 @@ bool Value::convert(Type to, Value& dest, Status &s) {
                 break;
             case Type::ValueVec:
                 dest.vVec = new ValueVector();
+                break;
+            case Type::Int:
+            case Type::Real:
+            case Type::Value:
                 break;
         }
         dest.type_ = to;
@@ -218,6 +223,11 @@ bool Value::getScalar(Value& v, Int ndx, Status& s) const {
         case Type::ValueVec:
             v = (*vVec)[ndx];
             break;
+        case Type::Int:
+        case Type::Real:
+        case Type::String:
+        case Type::Value:
+            break;
     }
     return true;
 }
@@ -270,15 +280,18 @@ std::ostream& operator<<(std::ostream& os, const Value& obj) {
             }
             os << "]";
             break;
-        case Value::Type::ValueVec: 
+        case Value::Type::ValueVec:
             os << "{";
-            for(auto it=obj.vVec->cbegin(); it!=obj.vVec->cend(); ++it) { 
+            for(auto it=obj.vVec->cbegin(); it!=obj.vVec->cend(); ++it) {
                 if (it!=obj.vVec->cbegin()) {
                     os << ", ";
                 }
-                os << *it; 
+                os << *it;
             }
             os << "}";
+            break;
+        case Value::Type::Value:
+            os << "<invalid>";
             break;
     }
     return os;

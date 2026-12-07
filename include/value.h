@@ -58,6 +58,8 @@ public:
             case Type::RealVec:    rVec = new RealVector(*(other.rVec)); break;
             case Type::StringVec:  sVec = new StringVector(*(other.sVec)); break;
             case Type::ValueVec: vVec = new ValueVector(*(other.vVec)); break;
+            // Value is an introspection type tag only, never stored in a Value.
+            case Type::Value: break;
         }
         type_ = other.type_;
     };
@@ -72,7 +74,8 @@ public:
             case Type::RealVec:    rVec = other.rVec; other.rVec = nullptr; break;
             case Type::StringVec:  sVec = other.sVec; other.sVec = nullptr; break;
             case Type::ValueVec: vVec = other.vVec; other.vVec = nullptr; break;
-        }  
+            case Type::Value: break;
+        }
         type_ = other.type_;
     }
 
@@ -97,13 +100,15 @@ public:
     inline Value() noexcept : Value(Int(0)) {};
 
     // Destroy value
-    inline ~Value() { 
+    inline ~Value() {
         switch (type_) {
             case Type::String: delete sVal; break;
             case Type::IntVec: delete iVec; break;
             case Type::RealVec: delete rVec; break;
             case Type::StringVec: delete sVec; break;
             case Type::ValueVec: delete vVec; break;
+            // Scalars own no storage. Value is an introspection type tag only.
+            case Type::Int: case Type::Real: case Type::Value: break;
         }
     }
 
@@ -122,6 +127,13 @@ public:
             case Value::Type::Int: return std::make_tuple(true, iVal?1:0);
             case Value::Type::Real: return std::make_tuple(true, rVal?1:0);
             case Value::Type::String: return std::make_tuple(true, sVal->size()>0);
+            // Vectors and the Value introspection tag have no boolean form.
+            case Value::Type::IntVec:   // also VectorBit
+            case Value::Type::RealVec:
+            case Value::Type::StringVec:
+            case Value::Type::ValueVec:
+            case Value::Type::Value:
+                break;
         }
         s.set(Status::Unsupported, "Don't know how to interpret value as a boolean.");
         return std::make_tuple(false, false);

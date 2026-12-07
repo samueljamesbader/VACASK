@@ -144,6 +144,8 @@ bool OsdiDevice::freeValues(void* coreMod, void* coreInst) {
                     free(*ptr);
                     break;
                 }
+                default:
+                    break;
             }
         }
     } else {
@@ -161,6 +163,8 @@ bool OsdiDevice::freeValues(void* coreMod, void* coreInst) {
                     free(*ptr);
                     break;
                 }
+                default:
+                    break;
             }
         }
     }
@@ -254,8 +258,10 @@ std::tuple<bool,bool> OsdiDevice::writeParameter(OsdiFile::OsdiParameterId osdiI
             (*ptr)[i] = 0;
             break;
         }
+        default:
+            break;
     }
-    
+
     return std::make_tuple(true, changed);
 }
 
@@ -310,8 +316,10 @@ bool OsdiDevice::readParameter(OsdiFile::OsdiParameterId osdiId, void* coreMod, 
             }
             break;
         }
+        default:
+            break;
     }
-    
+
     return true;
 }
 

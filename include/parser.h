@@ -24,7 +24,7 @@ public:
     Parser           (const Parser&)  = delete;
     Parser           (      Parser&&) = default;
     Parser& operator=(const Parser&)  = delete;
-    Parser& operator=(      Parser&&) = default;
+    Parser& operator=(      Parser&&) = delete;
     
     // Do not throw, return false on error
     bool parseNetlistFile(FileStackFileIndex fileIndex, Status& s=Status::ignore);

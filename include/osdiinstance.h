@@ -217,7 +217,7 @@ public:
     OsdiInstance           (const OsdiInstance&)  = delete;
     OsdiInstance           (      OsdiInstance&&) = default;
     OsdiInstance& operator=(const OsdiInstance&)  = delete;
-    OsdiInstance& operator=(      OsdiInstance&&) = default;
+    OsdiInstance& operator=(      OsdiInstance&&) = delete;
 
     ParameterIndex parameterCount() const override;
     std::tuple<ParameterIndex, bool> parameterIndex(Id name) const override;

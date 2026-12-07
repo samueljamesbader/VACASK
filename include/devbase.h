@@ -81,7 +81,7 @@ public:
     Device           (const Device&)  = delete;
     Device           (      Device&&) = default;
     Device& operator=(const Device&)  = delete;
-    Device& operator=(      Device&&) = default;
+    Device& operator=(      Device&&) = delete;
 
     // Checks if this device is the same as some other device
     virtual bool operator==(const Device& other) const & = 0;
@@ -223,7 +223,7 @@ public:
     Model           (const Model&)  = delete;
     Model           (      Model&&) = default;
     Model& operator=(const Model&)  = delete;
-    Model& operator=(      Model&&) = default;
+    Model& operator=(      Model&&) = delete;
 
     // Location of this model in input files
     const Loc location() const { return parsedModel_.location(); };
@@ -367,7 +367,7 @@ public:
     Instance           (const Instance&)  = delete;
     Instance           (      Instance&&) = default;
     Instance& operator=(const Instance&)  = delete;
-    Instance& operator=(      Instance&&) = default;
+    Instance& operator=(      Instance&&) = delete;
 
     // Location of this instance in input files
     const Loc location() const { return parsedInstance_.location(); };

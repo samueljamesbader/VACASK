@@ -198,7 +198,8 @@ plt.show()
     // should be the same as before analysis. 
     
     // Cleanup
-    delete dc1, dc2;
+    delete dc1;
+    delete dc2;
 
     // Run postprocessing
     runProcess(pythonBinary, {"runme.py"}, &pythonLibraryPath, nullptr, false, false);

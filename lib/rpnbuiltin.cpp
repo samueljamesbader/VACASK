@@ -73,6 +73,13 @@ bool vectorBuild(RpnStack& stack, Rpn::Arity argc, RpnEvaluationNetlistContext& 
         case Value::Type::String:
             res = std::move(StringVector(n, vp->val<String>()));
             break;
+        case Value::Type::Value:
+        case Value::Type::IntVec:   // also VectorBit
+        case Value::Type::RealVec:
+        case Value::Type::StringVec:
+        case Value::Type::ValueVec:
+            s.set(Status::BadArguments, "Second argument must be a scalar.");
+            return false;
     }
 
     swap(*np, res);
@@ -570,6 +577,12 @@ bool vectorPack(RpnStack& stack, Rpn::Arity argc, RpnEvaluationNetlistContext& c
             break;
         case Value::Type::String:
             res = std::move(StringVector(n));
+            break;
+        case Value::Type::Value:
+        case Value::Type::IntVec:   // also VectorBit
+        case Value::Type::RealVec:
+        case Value::Type::StringVec:
+        case Value::Type::ValueVec:
             break;
     }
 

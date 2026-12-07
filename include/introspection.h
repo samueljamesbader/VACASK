@@ -214,6 +214,15 @@ template<typename T> std::tuple<bool,bool> Introspection<T>::set(T& st, size_t n
             }
             break;
         }
+        case StructMember::Type::Value:
+            // Assigned without conversion before the switch.
+            break;
+        case StructMember::Type::ValueVec: {
+            auto& ref = Introspection<T>::memberRef<ValueVector>(st, ndx);
+            changed = ref != vwrite->val<const ValueVector>();
+            ref = vwrite->val<const ValueVector>();
+            break;
+        }
     }
     
     return std::make_tuple(true, changed);

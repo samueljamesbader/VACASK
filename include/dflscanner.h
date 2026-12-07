@@ -27,9 +27,9 @@ public:
     virtual ~Scanner() { cleanup(); };
 
     Scanner           (const Scanner&)  = delete;
-    Scanner           (      Scanner&&) = default;
+    Scanner           (      Scanner&&) = delete;
     Scanner& operator=(const Scanner&)  = delete;
-    Scanner& operator=(      Scanner&&) = default;
+    Scanner& operator=(      Scanner&&) = delete;
 
     // Cleanup 
     void cleanup() { streamStack.clear(); locationStack.clear(); }; 

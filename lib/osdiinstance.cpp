@@ -236,6 +236,8 @@ std::tuple<bool, OutputSource> OsdiInstance::outvarOutputSource(ParameterIndex n
             }
             break;
         }
+        default:
+            break;
     }
     return std::make_tuple(false, OutputSource());
 }
@@ -1811,7 +1813,7 @@ bool OsdiInstance::loadCore(Circuit& circuit, CommonData& commons, LoadSetup& lo
                     (*loadSetup.noiseExponent)[atSrc] = 0.0;
                     atSrc++;
                     break;
-                case NoiseType::Flicker:
+                case NoiseType::Flicker: {
                     (*loadSetup.noiseModulationFunction)[at] = m;
                     auto newExp = loadSetup.noiseExponentScratchpad[i];
                     // Check exponent for all but the first point (initialization)
@@ -1823,6 +1825,11 @@ bool OsdiInstance::loadCore(Circuit& circuit, CommonData& commons, LoadSetup& lo
                     }
                     (*loadSetup.noiseExponent)[atSrc] = newExp;
                     atSrc++;
+                    break;
+                }
+                case NoiseType::Table:
+                    // Table sources have no modulation function; no slot was
+                    // reserved for them above.
                     break;
             }
         }

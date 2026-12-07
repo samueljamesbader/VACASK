@@ -42,7 +42,7 @@ public:
     OsdiDevice           (const OsdiDevice&)  = delete;
     OsdiDevice           (      OsdiDevice&&) = default;
     OsdiDevice& operator=(const OsdiDevice&)  = delete;
-    OsdiDevice& operator=(      OsdiDevice&&) = default;
+    OsdiDevice& operator=(      OsdiDevice&&) = delete;
 
     bool operator==(const Device& other) const & override; 
     Id name() const { return name_; };

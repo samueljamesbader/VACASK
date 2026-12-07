@@ -30,7 +30,7 @@ public:
     OsdiModel           (const OsdiModel&)  = delete;
     OsdiModel           (      OsdiModel&&) = default;
     OsdiModel& operator=(const OsdiModel&)  = delete;
-    OsdiModel& operator=(      OsdiModel&&) = default;
+    OsdiModel& operator=(      OsdiModel&&) = delete;
 
     ParameterIndex parameterCount() const override;
     std::tuple<ParameterIndex, bool> parameterIndex(Id name) const override;

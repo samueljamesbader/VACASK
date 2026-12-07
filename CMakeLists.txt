@@ -187,10 +187,12 @@ if (DEFINED MSVC_VERSION)
 	# Need this for MSVC to correctly define __cplusplus,
 	# needed by Flex lexers and Bison parsers
 	add_compile_options("/Zc:__cplusplus")
-elseif (CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
-    # Apple Clang (macOS)
-    message(STATUS "Using AppleClang toolchain")
-    add_compile_options("-fno-signaling-nans" "-fno-trapping-math")
+elseif (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    # AppleClang or upstream Clang. -fno-signaling-nans is a GCC option that
+    # Clang rejects, and C++20 coroutines are enabled by default, so the
+    # -fcoroutines flag the GCC branch passes is not needed here either.
+    message(STATUS "Using Clang toolchain")
+    add_compile_options("-fno-trapping-math")
 else()
 	# GCC/MINGW
 	message(STATUS "Using GCC/MINGW toolchain")

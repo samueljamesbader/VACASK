@@ -23,7 +23,7 @@ public:
     HierarchicalDevice           (const HierarchicalDevice&)  = delete;
     HierarchicalDevice           (      HierarchicalDevice&&) = default;
     HierarchicalDevice& operator=(const HierarchicalDevice&)  = delete;
-    HierarchicalDevice& operator=(      HierarchicalDevice&&) = default;
+    HierarchicalDevice& operator=(      HierarchicalDevice&&) = delete;
 
     bool operator==(const Device& other) const & override;
     bool isHierarchical() const override { return true; }; 
@@ -53,7 +53,7 @@ public:
     HierarchicalModel           (const HierarchicalModel&)  = delete;
     HierarchicalModel           (      HierarchicalModel&&) = default;
     HierarchicalModel& operator=(const HierarchicalModel&)  = delete;
-    HierarchicalModel& operator=(      HierarchicalModel&&) = default;
+    HierarchicalModel& operator=(      HierarchicalModel&&) = delete;
 
     ParameterIndex parameterCount() const override { 
         return static_cast<const PTSubcircuitDefinition&>(parsedModel_).parameters().valueCount(); 
@@ -128,7 +128,7 @@ public:
     HierarchicalInstance           (const HierarchicalInstance&)  = delete;
     HierarchicalInstance           (      HierarchicalInstance&&) = default;
     HierarchicalInstance& operator=(const HierarchicalInstance&)  = delete;
-    HierarchicalInstance& operator=(      HierarchicalInstance&&) = default;
+    HierarchicalInstance& operator=(      HierarchicalInstance&&) = delete;
 
     ParameterIndex parameterCount() const override { return model()->parameterCount(); };
     std::tuple<ParameterIndex, bool> parameterIndex(Id name) const override;

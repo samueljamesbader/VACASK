@@ -201,7 +201,9 @@
     electrical  c,b,e;
     thermal     dt;                              // self-heating local temperature rise node
     electrical  cx,ci,bx,bi,ei,bp,xf1,xf2;       // internal nodes
-    `undef fourTerminal
+    `ifdef fourTerminal
+        `undef fourTerminal
+    `endif
 `else
     `ifdef fiveTerminal
         `ifdef __XYCE__
@@ -213,7 +215,9 @@
         electrical  c,b,e,s;
         thermal     dt;                              // self-heating temperature rise node
         electrical  cx,ci,bx,bi,ei,bp,si,xf1,xf2;    // internal nodes
-        `define fourTerminal
+        `ifndef fourTerminal
+            `define fourTerminal
+        `endif
     `else
         `ifdef __XYCE__
             module vbic13_4t_va(c,b,e,s);
@@ -224,7 +228,9 @@
         electrical  c,b,e,s;
         thermal     dt;                              // self-heating local temperature rise node
         electrical  cx,ci,bx,bi,ei,bp,si,xf1,xf2;    // internal nodes
-        `define fourTerminal
+        `ifndef fourTerminal
+            `define fourTerminal
+        `endif
     `endif
 `endif
 

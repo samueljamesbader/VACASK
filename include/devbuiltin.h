@@ -45,7 +45,7 @@ public:
     BuiltinDevice           (const BuiltinDevice&)  = delete;
     BuiltinDevice           (      BuiltinDevice&&) = default;
     BuiltinDevice& operator=(const BuiltinDevice&)  = delete;
-    BuiltinDevice& operator=(      BuiltinDevice&&) = default;
+    BuiltinDevice& operator=(      BuiltinDevice&&) = delete;
 
     bool operator==(const Device& other) const & override { return dynamic_cast<const BuiltinDevice<ModelParams, InstanceParams, InstanceData>*>(&other)!=nullptr; };
     bool isHierarchical() const override { return false; };
@@ -94,7 +94,7 @@ public:
     BuiltinModel           (const BuiltinModel&)  = delete;
     BuiltinModel           (      BuiltinModel&&) = default;
     BuiltinModel& operator=(const BuiltinModel&)  = delete;
-    BuiltinModel& operator=(      BuiltinModel&&) = default;
+    BuiltinModel& operator=(      BuiltinModel&&) = delete;
 
     ParameterIndex parameterCount() const override { return params.parameterCount(); };
     std::tuple<ParameterIndex, bool> parameterIndex(Id name) const override { return params.parameterIndex(name); };
@@ -144,7 +144,7 @@ public:
     BuiltinInstance           (const BuiltinInstance&)  = delete;
     BuiltinInstance           (      BuiltinInstance&&) = default;
     BuiltinInstance& operator=(const BuiltinInstance&)  = delete;
-    BuiltinInstance& operator=(      BuiltinInstance&&) = default;
+    BuiltinInstance& operator=(      BuiltinInstance&&) = delete;
 
     ParameterIndex parameterCount() const override { return params.parameterCount(); };
     std::tuple<ParameterIndex, bool> parameterIndex(Id name) const override { return params.parameterIndex(name); };
