@@ -1,4 +1,8 @@
+import re
 from .exc import ConverterError
+
+# Matches a v() or i() access in an expression
+_re_branch_access = re.compile(r"(?<![\w.$])[vi]\s*\(", re.IGNORECASE)
 
 rb_verilog_a =    """
   declarations=<<<DECL
@@ -46,14 +50,32 @@ class InstancePassiveMixin:
         rname p n <r=value>|<value> [<p1=value1> <p2=value2> ...]
         rname p n <model> [<p1=value1> <p2=value2> ...]
         rname p n <value> <model> [<p1=value1> <p2=value2> ...]
+
+        The resistor is behavioural if its resistance expression
+        contains v() or i().
         """
         name = annot["name"]
         parts = annot["words"]
         mod_index = annot["mod_index"]
         model = annot["mod_name"]
 
-        behavioural = True if name[1]=='b' else False
-        
+        # Name-based (rb*) detection replaced by v()/i() detection below
+        # behavioural = True if name[1]=='b' else False
+        behavioural = False
+
+        # Resistance depending on v() or i() makes the resistor behavioural
+        if len(parts)>2 and mod_index!=2 and "=" not in parts[2]:
+            rvalue = parts[2]
+        else:
+            rvalue = None
+            for p in parts[2:]:
+                k, sep, v = p.partition("=")
+                if sep and k.strip().lower() in ("r", "resistance"):
+                    rvalue = v
+                    break
+        if rvalue is not None and _re_branch_access.search(rvalue):
+            behavioural = True
+
         terminals = self.process_terminals(parts[:2])
 
         if model is None:
