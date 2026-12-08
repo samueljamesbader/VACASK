@@ -211,22 +211,25 @@ bool TranNRSolver::collectNoiseScaling(ErrorConsumer& errors) {
                             break;
                         }
                         case NoiseType::Flicker: {
-                            // Noise exponent is lagged by one timepoint
-                            // Currently exponent changes are not allowed
-                            auto expStatus = flickerBlock->setShapeParameters(atFlicker, noiseExponent[ndx]);
-                            if (expStatus==ShapeSetStatus::Unchanged) {
-                                // Do nothing
-                            } else if (expStatus==ShapeSetStatus::OutOfRange) {
-                                // Out of range
-                                errors.push(TranNrBadFlickerExponent{inst->name()});
-                                return false;
-                            } else if (expStatus==ShapeSetStatus::Changed) {
-                                // Changed, but should not
-                                errors.push(TranNrFlickerExponentChanged{inst->name()});
-                                return false;
+                            // Zero power (e.g. source in a false conditional): exponent ignored
+                            auto pwr = noisePower[ndx];
+                            if (pwr!=0) {
+                                // Noise exponent is lagged by one timepoint
+                                // Currently exponent changes are not allowed
+                                auto expStatus = flickerBlock->setShapeParameters(atFlicker, noiseExponent[ndx]);
+                                if (expStatus==ShapeSetStatus::Unchanged) {
+                                    // Do nothing
+                                } else if (expStatus==ShapeSetStatus::OutOfRange) {
+                                    // Out of range
+                                    errors.push(TranNrBadFlickerExponent{inst->name()});
+                                    return false;
+                                } else if (expStatus==ShapeSetStatus::Changed) {
+                                    // Changed, but should not
+                                    errors.push(TranNrFlickerExponentChanged{inst->name()});
+                                    return false;
+                                }
                             }
                             // Scale sample with sqrt(PSD) because this is a time-domain sample
-                            auto pwr = noisePower[ndx];
                             auto sgn = pwr>0 ? 1 : -1;
                             flickerScaling[atFlicker] = sgn*std::sqrt(std::abs(pwr))*noiseScale_;
                             atFlicker++;

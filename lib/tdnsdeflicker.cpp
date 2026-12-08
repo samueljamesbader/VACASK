@@ -138,6 +138,18 @@ template <std::uniform_random_bit_generator URBG> void TimeDomainSdeFlickerNoise
     // It makes more sense to go through all generators in outer loop (easier on cache)
     auto count = newSample.size();
     for(decltype(count) i=0; i<count; i++) {
+        // Uninitialized generator produces 0
+        if (coeffIndex[i]==SIM_SIZE_T_MAX) {
+            for(int j=0; j<k_; j++) {
+                *newLor = 0;
+                newLor++;
+                oldLor++;
+                randoms++;
+            }
+            newSample[i] = 0;
+            continue;
+        }
+
         // Get coefficients
         auto& coeffs = getCoefficients(coeffIndex[i]);
 

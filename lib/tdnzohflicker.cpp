@@ -118,6 +118,12 @@ template <std::uniform_random_bit_generator URBG> void TimeDomainZohFlickerNoise
 
     // Index of flicker noise generator
     for(size_t i = 0; i<prevValue.size(); i++) {
+        // Uninitialized generator produces 0
+        if (coeffIndex[i]==SIM_SIZE_T_MAX) {
+            newValue[i] = 0;
+            continue;
+        }
+
         // Generate uniformly distributed random integer
         auto rowSelector = unif(gen);
         
