@@ -63,6 +63,22 @@ it parallelizes are a small share of the total work for typical circuits, so
 raising it only adds thread-management overhead. It pays off only when the
 small-signal dense blocks are large enough to amortize that cost.
 
+With a pthreads build of OpenBLAS (as opposed to an OpenMP build),
+`--blas-ncpu` limits how many threads a BLAS call uses, but it cannot reduce
+the OpenBLAS thread pool. That pool is created when the library is loaded,
+before VACASK reads its command line, and by default it has one thread per CPU.
+The extra threads stay idle but still show up in tools like `top -H`. To limit
+the pool itself, set `OPENBLAS_NUM_THREADS` in the environment:
+
+```text
+OPENBLAS_NUM_THREADS=1 vacask circuit.sim
+```
+
+An OpenMP build of OpenBLAS has no thread pool of its own and ignores
+`OPENBLAS_NUM_THREADS`. Instead it reads `OMP_NUM_THREADS` when the library is
+loaded and never uses more threads than that, so an exported
+`OMP_NUM_THREADS=1` keeps OpenBLAS at one thread whatever `--blas-ncpu` says.
+
 ### Choosing the thread count
 
 The thread counts are passed to OpenMP explicitly, so `OMP_NUM_THREADS` only
