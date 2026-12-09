@@ -6,6 +6,7 @@ on:
     tags: ['_*']
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 # A newer push to the same branch/PR supersedes older runs. Tag (release) runs
 # are never cancelled.
