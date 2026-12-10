@@ -2,6 +2,7 @@ set(device_sources
     "opamp.va"           "opamp.osdi"            ""
     "capacitor.va"       "capacitor.osdi"        ""
     "inductor.va"        "inductor.osdi"         ""
+    "kinductor.va"       "kinductor.osdi"        ""
     "resistor.va"        "resistor.osdi"         ""
     "diode.va"           "diode.osdi"            ""
     "tline_ideal.va"     "tline_ideal.osdi"            ""

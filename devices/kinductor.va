@@ -1,0 +1,24 @@
+`include "constants.vams"
+`include "disciplines.vams"
+
+// Kinetic inductance of a thin superconducting film, L(I) = l*(1 + (I/istar)^2).
+// The flux is the integral of L(I) over the current. Around a DC bias it has a
+// quadratic and a cubic term, so it supports three- and four-wave mixing.
+module kinductor(A, B);
+    inout A, B;
+    electrical A, B;
+
+    branch (A, B) br;
+
+    (* desc = "Linear inductance [H]", type = "instance", units = "H" *) parameter real l = 1e-10 from (0:inf);
+    (* desc = "Nonlinearity scale current [A]", type = "instance", units = "A" *) parameter real istar = 1e-3 from (0:inf);
+    (* desc = "Flux", units = "Vs" *) real flux;
+
+    real i;
+
+    analog begin
+        i = I(br);
+        flux = l*(i + i*i*i/(3*istar*istar));
+        V(br) <+ ddt(flux);
+    end
+endmodule
