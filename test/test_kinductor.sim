@@ -1,0 +1,69 @@
+Kinetic inductor, incremental inductance and flux under DC bias
+
+ground 0
+
+load "kinductor.osdi"
+
+model isource isource
+model kind kinductor
+
+// The flux is l*(I + I^3/(3*istar^2)), so the incremental inductance is
+// d(flux)/dI = l*(1 + (I/istar)^2), even in the current.
+ib (0 1) isource dc=0 mag=1
+k1 (1 0) kind l=100p istar=7m
+
+control
+  abort always
+  options reltol=1e-12 abstol=1e-15
+  save p(k1, flux) v(1)
+
+  alter instance("ib") dc=0
+  analysis ac0 ac values=[1G]
+  analysis op0 op
+
+  alter instance("ib") dc=2m
+  analysis ac1 ac values=[1G]
+  analysis op1 op
+
+  alter instance("ib") dc=-2m
+  analysis ac2 ac values=[1G]
+  analysis op2 op
+
+  alter instance("ib") dc=7m
+  analysis ac3 ac values=[1G]
+  analysis op3 op
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "runme.py" <<<FILE
+from vacask.rawfile import rawread
+import numpy as np
+import sys
+
+L = 100e-12
+ISTAR = 7e-3
+F = 1e9
+BIASES = [0.0, 2e-3, -2e-3, 7e-3]
+
+tests = []
+
+for i, bias in enumerate(BIASES):
+    z = rawread(f'ac{i}.raw').get()['1'][0]
+    lexp = L*(1+(bias/ISTAR)**2)
+    lsim = z.imag/(2*np.pi*F)
+    err = abs(lsim/lexp-1)
+    status = err < 1e-9 and abs(z.real) < 1e-12
+    print(f"ib={bias}: L sim={lsim} expected={lexp} rel err={err} real part={z.real}", status)
+    tests.append(status)
+
+    op = rawread(f'op{i}.raw').get()
+    flux = float(np.real(op['k1.flux'])[0])
+    fexp = L*(bias+bias**3/(3*ISTAR**2))
+    err = abs(flux-fexp)/max(abs(fexp), 1e-18)
+    status = err < 1e-9 if bias != 0 else abs(flux) < 1e-18
+    print(f"ib={bias}: flux sim={flux} expected={fexp}", status)
+    tests.append(status)
+
+sys.exit(not all(tests))
+>>>FILE
