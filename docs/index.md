@@ -103,6 +103,7 @@ If you use VACASK in your work, please cite:
       6. [Inductive Coupling](dev-builtin-mutual.md)
       7. [Nonlinear Behavioral Sources](dev-builtin-behavioral.md)
    2. [VACASK Verilog-A Devices](dev-vacask.md)
+      1. [Kinetic Inductor](dev-kinductor.md)
    3. [3rd Party Verilog-A Devices](dev-3rdparty.md)
    4. [Converted SPICE Devices](dev-spice.md)
 8. [Python Helpers](python-overview.md)

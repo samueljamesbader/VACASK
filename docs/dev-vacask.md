@@ -7,6 +7,7 @@ The following Verilog-A device models are developed and maintained as part of VA
 |Linear resistor                  |resistor.osdi    |resistor    |
 |Linear capacitor                 |capacitor.osdi   |capacitor   |
 |Linear inductor                  |inductor.osdi    |inductor    |
+|Kinetic inductor                 |kinductor.osdi   |kinductor   |
 |SPICE diode                      |diode.osdi       |diode       |
 |Ideal transmission line          |tline_ideal.osdi |tline_ideal |
 |Operational amplifier macromodel |opamp.osdi       |opamp       |

@@ -153,6 +153,7 @@ We needed some devices for tests, demos, PDK translation, or we were just bored 
 |Linear resistor           |resistor.va        |resistor.osdi    |resistor    |
 |Linear capacitor          |capacitor.va       |capacitor.osdi   |capacitor   |
 |Linear inductor           |inductor.va        |inductor.osdi    |inductor    |
+|Kinetic inductor          |kinductor.va       |kinductor.osdi   |kinductor   |
 |SPICE diode               |diode.va           |diode.osdi       |diode       |
 |Ideal transmission line   |tline_ideal.va     |tline_ideal.osdi |tline_ideal |
 |Opamp macromodel          |opamp.va           |opamp.osdi       |opamp       |
