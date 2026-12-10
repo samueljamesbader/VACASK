@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+message: "If you use VACASK in your work, please cite it as below."
+type: software
+title: "VACASK: Verilog-A Circuit Analysis Kernel"
+abstract: "An analog circuit simulator built around the OSDI device model interface, with device models written in Verilog-A and compiled by OpenVAF-Reloaded."
+authors:
+  - family-names: "Bűrmen"
+    given-names: "Árpád"
+    affiliation: "University of Ljubljana"
+repository-code: "https://codeberg.org/arpadbuermen/VACASK"
+license: AGPL-3.0-only
+keywords:
+  - circuit simulation
+  - analog
+  - Verilog-A
+  - OSDI
+preferred-citation:
+  type: conference-paper
+  title: "VACASK: a Verilog-A Circuit Analysis Kernel"
+  authors:
+    - family-names: "Bűrmen"
+      given-names: "Árpád"
+      affiliation: "University of Ljubljana"
+  conference:
+    name: "Free Silicon Conference 2024 (FSiC 2024)"
+    city: "Paris"
+    country: "FR"
+    date-start: "2024-06-19"
+    date-end: "2024-06-21"
+  year: 2024
+  month: 6
+  url: "https://wiki.f-si.org/index.php?title=VACASK:_a_Verilog-A_Circuit_Analysis_Kernel"

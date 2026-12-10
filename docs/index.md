@@ -8,6 +8,10 @@ Beside all classic SPICE analyses the simulator also supports transfer function,
 
 VACASK is developed at the EDA Laboratory, University of Ljubljana, and is released under the GNU Affero General Public License 3.0.
 
+If you use VACASK in your work, please cite:
+
+Á. Bűrmen, "VACASK: a Verilog-A Circuit Analysis Kernel," presented at the Free Silicon Conference 2024 (FSiC 2024), Paris, France, Jun. 19-21, 2024. Available: <https://wiki.f-si.org/index.php?title=VACASK:_a_Verilog-A_Circuit_Analysis_Kernel>
+
 ---
 
 # Table of Contents
