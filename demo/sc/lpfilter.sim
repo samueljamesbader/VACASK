@@ -26,21 +26,21 @@ parameters c1=c2*gain
 
 v1 (in 0) v type="sine" sinedc=0 ampl=inmag freq=fin spur={0.0} smag=[1]
 
-subckt switch(s1 s2 clk clkn vdd vss)
+subckt switch(s1 s2 clk clkb vdd vss)
   parameters w=2u l=0.2u
   m1 (s1 clk s2 vss) nmos w=w l=l
-  m2 (s1 vdd s2 vdd) pmos w=w l=l
+  m2 (s1 clkb s2 vdd) pmos w=w l=l
 ends
 
 x1 (0 n out) oa gain=10000 rin=100k rout=0.1 va=0.5 vb=-0.5
 
-xs11 (in in1 clk clkn vdd vss) switch
+xs11 (in in1 clk clkb vdd vss) switch
 c1 (in1 0) c c=c1
-xs12 (in1 n clkn clk vdd vss) switch
+xs12 (in1 n clkn clknb vdd vss) switch
 
-xs21 (n 2 clk clkn vdd vss) switch
+xs21 (n 2 clk clkb vdd vss) switch
 c2 (2 0) c c=c2
-xs22 (2 out clkn clk vdd vss) switch
+xs22 (2 out clkn clknb vdd vss) switch
 
 cf (n out) c c=cf
 
@@ -49,6 +49,10 @@ rx (in out1) r r=1k
 // Non-overlapping clocks
 vclk (clk 0)   v type="pulse" val0=-0.6 val1=0.6 delay=0 rise=trf fall=trf width=tclk/2-2*trf period=tclk
 vclkn (clkn 0) v type="pulse" val0=-0.6 val1=0.6 delay=tclk/2 rise=trf fall=trf width=tclk/2-2*trf period=tclk
+
+// Inverted clocks
+vclkb (clkb 0)   v type="pulse" val0=0.6 val1=-0.6 delay=0 rise=trf fall=trf width=tclk/2-2*trf period=tclk
+vclknb (clknb 0) v type="pulse" val0=0.6 val1=-0.6 delay=tclk/2 rise=trf fall=trf width=tclk/2-2*trf period=tclk
 
 vdd (vdd 0) v dc=0.6
 vss (vss 0) v dc=-0.6
