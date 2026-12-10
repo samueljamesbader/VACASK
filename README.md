@@ -576,6 +576,7 @@ Development of VACASK relies on generative AI (GenAI) primarily for mathematical
 * Á. Bűrmen, ["The OpenVAF Verilog-A Compiler for the OpenPDK Ecosystem"](https://doi.org/10.5281/zenodo.17113774), MOS-AK Workshop/ESSERC 2025, Munich, September 2025. 
 * Á. Bűrmen, ["VACASK - a novel analog integrated circuit simulator"](https://doi.org/10.5281/zenodo.17434615), 60th International Conference on Microelectronics, Devices and Materials (MIDEM2025), Ljubljana, October 2025. 
 * Á. Bűrmen, ["VACASK: One year toward a modern open analog simulation stack"](https://wiki.f-si.org/index.php?title=VACASK:_One_year_toward_a_modern_open_analog_simulation_stack), Free Silicon Conference 2026, Ljubljana, July 2026. 
+* Á. Bűrmen, "Transient Noise Simulation in VACASK,", MIDEM 2026 Conference, Ljubljana, Slovenia, Sep. 28–30, 2026.
 
 # How to cite VACASK
 
