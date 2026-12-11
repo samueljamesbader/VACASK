@@ -661,7 +661,7 @@ void OsdiDevice::populateSimParas(OsdiSimParas& sp, const SimulatorOptions& opt,
     simParamValues[6] = commons.iteration;
     simParamValues[7] = Simulator::majorVersion;
     simParamValues[8] = Simulator::minorVersion;
-    simParamValues[9] = commons.sourcescalefactor;
+    simParamValues[9] = commons.sourcescalefactor*opt.homotopy_sourcefactor;
     
     simParamValues[10] = opt.reltol;
     simParamValues[11] = opt.vntol;
