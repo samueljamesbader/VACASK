@@ -1394,8 +1394,8 @@ bool Circuit::mapUnknowns(Status& s) {
 
     // Create mapping from unknown to representative node
     // Go through all nodes, prefer nodes that are not internal
-    // Prefer nodes with lower node index (scan odering in reverse)
-    unknownToReprNode.resize(atUnknown, nullptr);
+    // Prefer nodes with lower node index (scan ordering in reverse)
+    unknownToReprNode.assign(atUnknown, nullptr);
     for(auto it=nodeOrder.rbegin(); it!=nodeOrder.rend(); ++it) {
         auto node = *it;
         auto unknownIndex = node->unknownIndex();
