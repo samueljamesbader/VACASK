@@ -1,0 +1,105 @@
+Stored operating point (opsolve=0) after an alter that changes node collapsing
+
+// d1's internal anode node is collapsed when rs=0. Altering rs remaps the 
+// unknowns. The mapping from unknowns to representative nodes must be rebuilt 
+// from scratch. Otherwise an unknown that only internal nodes map to, and whose 
+// index changed, keeps the stale external representative node of the previous 
+// mapping. A stored solution then gets saved under wrong node names, and 
+// loading it as a nodeset fails. 
+// Unknowns are ordered by node name, so whether this happens depends on the 
+// names. They are chosen to trigger it in both directions: 
+// - rs 0 -> 1k: d1:a_int becomes an unknown in the slot of node x
+// - rs 1k -> 0: d2:a_int shifts down into the slot of node d1x
+
+ground 0
+
+load "resistor.osdi"
+load "spice/diode.osdi"
+
+model resistor resistor
+model vsource vsource
+model d sp_diode is=1e-12 n=2
+model d2 sp_diode is=1e-12 n=2 rs=1k
+
+v1 (x 0) vsource dc=0.8 mag=1
+r1 (x 2) resistor r=1k
+d1 (2 0) d
+v2 (d1x 0) vsource dc=0.8
+r2 (d1x 3) resistor r=1k
+d2 (3 0) d2
+
+control
+  abort always
+
+  options rawfile="binary" reltol=1e-14 vntol=1e-12
+
+  // rs=0, a_int collapsed
+  analysis op1 op store="sol1"
+  analysis noise1 noise out="2" in="v1" from=1 to=10k mode="dec" points=2 nodeset="sol1" opsolve=0
+  analysis acsp1 acsp ports=["v1", "r1"] from=1 to=10k mode="dec" points=2 nodeset="sol1" opsolve=0
+
+  // rs>0, a_int becomes a separate unknown
+  alter model("d") rs=1k
+  analysis op2 op store="sol2"
+  analysis noise2 noise out="2" in="v1" from=1 to=10k mode="dec" points=2 nodeset="sol2" opsolve=0
+  analysis acsp2 acsp ports=["v1", "r1"] from=1 to=10k mode="dec" points=2 nodeset="sol2" opsolve=0
+  // Reference: solve the operating point (opsolve=1, the default)
+  analysis noise2ref noise out="2" in="v1" from=1 to=10k mode="dec" points=2
+  analysis acsp2ref acsp ports=["v1", "r1"] from=1 to=10k mode="dec" points=2
+
+  // rs=0 again, a_int collapsed again
+  alter model("d") rs=0
+  analysis op3 op store="sol3"
+  analysis noise3 noise out="2" in="v1" from=1 to=10k mode="dec" points=2 nodeset="sol3" opsolve=0
+  analysis acsp3 acsp ports=["v1", "r1"] from=1 to=10k mode="dec" points=2 nodeset="sol3" opsolve=0
+
+  postprocess(PYTHON, "runme.py")
+endc
+
+embed "runme.py" <<<FILE
+from vacask.rawfile import rawread
+from vacask.runtest import *
+import sys
+
+tests = []
+
+def compare(tests, ref, name1, name2):
+    a = rawread(name1).get()
+    b = rawread(name2).get()
+    status = True
+    for n in a.names:
+        if n not in b.names:
+            print(name2, "is missing", n)
+            status = False
+            continue
+        if not (relDiff(a[n], b[n], 1e-30) < 1e-9).all():
+            print(name2, "differs from", name1, "in", n)
+            status = False
+    print(ref, status)
+    tests.append(status)
+
+def differ(tests, ref, name1, name2):
+    a = rawread(name1).get()
+    b = rawread(name2).get()
+    status = False
+    for n in a.names:
+        if n in b.names and (relDiff(a[n], b[n], 1e-30) > 1e-2).any():
+            status = True
+    print(ref, status)
+    tests.append(status)
+
+# After rs changed, opsolve=0 at the stored solution matches solving the operating point
+compare(tests, "noise rs=1k, opsolve=0 vs opsolve=1", 'noise2ref.raw', 'noise2.raw')
+compare(tests, "acsp rs=1k, opsolve=0 vs opsolve=1", 'acsp2ref.raw', 'acsp2.raw')
+
+# Changing rs back restores the original results
+compare(tests, "noise rs=0 after rs=1k", 'noise1.raw', 'noise3.raw')
+compare(tests, "acsp rs=0 after rs=1k", 'acsp1.raw', 'acsp3.raw')
+
+# rs must have an effect, otherwise the comparisons above prove little
+differ(tests, "noise rs=1k differs from rs=0", 'noise1.raw', 'noise2.raw')
+differ(tests, "acsp rs=1k differs from rs=0", 'acsp1.raw', 'acsp2.raw')
+
+if isTest():
+    sys.exit(not all(tests))
+>>>FILE
