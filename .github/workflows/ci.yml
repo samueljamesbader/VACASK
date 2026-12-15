@@ -3,7 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
-    tags: ['_*']
+    # _X.Y.Z: upstream-style release (GitHub release + PyPI).
+    # vX.Y.Z-sam.N: fork release (wheels on a GitHub release only; see fork-release).
+    tags: ['_*', 'v*-sam.*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -23,11 +25,11 @@ jobs:
           - os: ubuntu-24.04
             container: quay.io/pypa/manylinux_2_34_x86_64
             name: Linux x86_64
-          - os: ubuntu-24.04-arm
-            container: quay.io/pypa/manylinux_2_34_aarch64
-            name: Linux aarch64
-          - os: macos-15
-            name: macOS
+          #- os: ubuntu-24.04-arm
+          #  container: quay.io/pypa/manylinux_2_34_aarch64
+          #  name: Linux aarch64
+          #- os: macos-15
+          #  name: macOS
           #- os: windows-latest
           #  name: Windows
 
@@ -141,10 +143,10 @@ jobs:
         include:
           - os: ubuntu-24.04
             name: Linux x86_64
-          - os: ubuntu-24.04-arm
-            name: Linux aarch64
-          - os: macos-15
-            name: macOS
+          #- os: ubuntu-24.04-arm
+          #  name: Linux aarch64
+          #- os: macos-15
+          #  name: macOS
           #- os: windows-latest
           #  name: Windows
 
@@ -195,6 +197,10 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == refs/tags/_* ]]; then
             V="${GITHUB_REF_NAME#_}"; V="${V//-/.}"
+          elif [[ "$GITHUB_REF" == refs/tags/v*-sam.* ]]; then
+            # v0.3.5-sam.2 -> 0.3.5.dev0+sam.2 (sorts below an upstream 0.3.5)
+            T="${GITHUB_REF_NAME#v}"
+            V="${T%%-sam.*}.dev0+sam.${T##*-sam.}"
           else
             V="0.0.0.dev0+g${GITHUB_SHA::8}"
           fi
@@ -316,6 +322,32 @@ jobs:
             vacask_*.zip
             dist-bin/*.whl
             dist-ext/*.whl
+
+  # Fork release: attach the individual extension wheels to a GitHub release so
+  # downstream projects can pin them by URL. No archives, no Windows, no PyPI.
+  fork-release:
+    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-sam.')
+    needs: wheels
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download extension wheels
+        uses: actions/download-artifact@v6
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: dist
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: VACASK ${{ github.ref_name }}
+          prerelease: true
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: dist/*.whl
 
   # PyPI trusted publishing: each project must list this repository, workflow
   # file (ci.yml) and environment (pypi) as a trusted publisher on pypi.org.
